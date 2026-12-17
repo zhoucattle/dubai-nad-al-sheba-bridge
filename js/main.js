@@ -7,9 +7,9 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=6";
-import { BridgeUI } from "./ui.js?v=6";
-import { DubaiAmbientAudio } from "./audio.js?v=6";
+import { CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=7";
+import { BridgeUI } from "./ui.js?v=7";
+import { DubaiAmbientAudio } from "./audio.js?v=7";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -334,6 +334,7 @@ class SundialBridgeApp {
       highwayColor: loadTex("./assets/textures/highway_color.jpg", true),
       highwayRough: loadTex("./assets/textures/highway_roughness.jpg", false),
       cityWin: loadTex("./assets/textures/city_windows_emissive.png", true),
+      cityDay: loadTex("./assets/textures/city_facade_day.jpg", true),
       villaWin: loadTex("./assets/textures/villa_windows_emissive.png", true),
       parkFoliage: loadTex("./assets/textures/park_foliage_color.jpg", true)
     };
@@ -341,14 +342,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=6")
+    fetch("./assets/models/bridge_paths.json?v=7")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=6",
+      "./assets/models/sundial_bridge.glb?v=7",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -478,6 +479,10 @@ class SundialBridgeApp {
       } else if (mName.includes("Mat_Context_Highrise") || mName.includes("Mat_Context_Midrise") || mName.includes("Mat_Context_Burj")) {
         mat.emissive = new THREE.Color(0xffffff);
         mat.emissiveMap = tex.cityWin;
+        mat.map = tex.cityDay;
+        mat.color.set(0xffffff);
+        mat.roughness = 0.32;
+        mat.metalness = 0.35;
         mat.emissiveIntensity = mName.includes("Midrise") ? 0.95 : 1.35;
         mat.needsUpdate = true;
         obj.castShadow = false;
@@ -776,7 +781,7 @@ class SundialBridgeApp {
 
     if (moodId === "maquette") {
       // Crisp Museum Architectural White Model Mode (matching image60.jpg!)
-      this.groups.skyline.forEach((m2) => m2.color.set(0xe9edf3));
+      this.groups.skyline.forEach((m2) => { m2.color.set(0xe9edf3); m2.map = null; m2.needsUpdate = true; });
       this.groups.villas.forEach((m2) => m2.color.set(0xe3e7ee));
       this.groups.highway.forEach((m2) => {
         m2.color.set(0xc8cfd9);
@@ -793,7 +798,10 @@ class SundialBridgeApp {
     } else {
       [...this.groups.skyline, ...this.groups.villas, ...this.groups.highway, ...this.groups.ground, ...this.groups.canalWater, ...this.groups.parkGrass, ...this.groups.foliage].forEach((m2) => {
         const orig = this.originalMatProps.get(m2);
-        if (orig) m2.color.copy(orig.color);
+        if (orig) {
+          m2.color.copy(orig.color);
+          if (m2.map !== orig.map) { m2.map = orig.map; m2.needsUpdate = true; }
+        }
       });
       if (moodId === "sunset") {
         this.groups.ground.forEach((m2) => m2.color.set(0x7d5c3e));
