@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>迪拜 Nad Al Sheba 骑行改造桥 · Sundial Bridge 3D 交互展厅</title>
-  <link rel="stylesheet" href="./css/style.css?v=7" />
+  <link rel="stylesheet" href="./css/style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -81,30 +81,30 @@
 
     <div class="top-actions">
       <button id="btn-specs" class="pill-btn" type="button">
-        <span>📐</span>
+        <span class="pill-ico" data-icon="specs"></span>
         <span data-zh="真实尺寸与断面" data-en="Dimensions & Section">真实尺寸与断面</span>
       </button>
       <button id="btn-dim-3d" class="pill-btn" type="button">
-        <span>📏</span>
+        <span class="pill-ico" data-icon="dim"></span>
         <span data-zh="3D 标尺" data-en="3D Callouts">3D 标尺</span>
       </button>
       <button id="btn-gallery" class="pill-btn" type="button">
-        <span>🖼️</span>
+        <span class="pill-ico" data-icon="gallery"></span>
         <span data-zh="效果图图集 (21)" data-en="Gallery (21)">效果图图集 (21)</span>
       </button>
       <button id="btn-hotspots" class="pill-btn active" type="button">
-        <span class="dot-live"></span>
+        <span class="pill-ico" data-icon="hotspots"></span><span class="dot-live"></span>
         <span data-zh="热点标注" data-en="Hotspots">热点标注</span>
       </button>
       <button id="btn-orbit" class="pill-btn active" type="button">
-        <span>🔄</span>
+        <span class="pill-ico" data-icon="orbit"></span>
         <span data-zh="自动旋转" data-en="Auto-Rotate">自动旋转</span>
       </button>
       <button id="btn-bgm" class="pill-btn" type="button" title="Ambient Lounge BGM">
         <span class="eq-bars"><i></i><i></i><i></i></span>
         <span data-zh="背景音乐" data-en="Music">背景音乐</span>
       </button>
-      <button id="btn-lang" class="pill-btn lang-btn" type="button" title="中文 / English"><span class="lang-zh">中</span><span class="lang-sep">/</span><span class="lang-en">EN</span></button>
+      <button id="btn-lang" class="pill-btn lang-btn" type="button" title="中文 / English"><span class="pill-ico" data-icon="globe"></span><span class="lang-zh">中</span><span class="lang-sep">/</span><span class="lang-en">EN</span></button>
     </div>
   </header>
 
@@ -193,11 +193,11 @@
     <div class="dock-row glass">
       <span class="dock-group-label" data-zh="视角" data-en="View">视角</span>
       <div id="camera-buttons" style="display:flex;gap:4px;"></div>
-      <div class="dock-sep"></div>
-      <span class="dock-group-label" data-zh="氛围" data-en="Mood">氛围</span>
-      <div id="mood-buttons" style="display:flex;gap:4px;"></div>
     </div>
     <div class="dock-row glass">
+      <span class="dock-group-label" data-zh="氛围" data-en="Mood">氛围</span>
+      <div id="mood-buttons" style="display:flex;gap:4px;"></div>
+      <div class="dock-sep"></div>
       <span class="dock-group-label" data-zh="桥梁材质" data-en="Material">桥梁材质</span>
       <div id="material-buttons" style="display:flex;gap:4px;"></div>
     </div>
@@ -226,6 +226,6 @@
     <div id="modal-thumbs" class="thumb-strip"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=7"></script>
+  <script type="module" src="./js/main.js?v=9"></script>
 </body>
 </html>

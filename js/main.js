@@ -7,9 +7,9 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=7";
-import { BridgeUI } from "./ui.js?v=7";
-import { DubaiAmbientAudio } from "./audio.js?v=7";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=9";
+import { BridgeUI } from "./ui.js?v=9";
+import { DubaiAmbientAudio } from "./audio.js?v=9";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -261,6 +261,8 @@ class SundialBridgeApp {
     this.controls.minDistance = 16;
     this.controls.maxDistance = 3200;
     this.controls.maxPolarAngle = Math.PI * 0.484;
+    // pivot is locked on the arch: no panning away from it
+    this.controls.enablePan = false;
     this.controls.autoRotate = this.autoRotate;
     this.controls.autoRotateSpeed = 0.36;
     this.controls.touches = {
@@ -288,12 +290,24 @@ class SundialBridgeApp {
     if (btn) btn.classList.toggle("active", enabled);
     if (enabled && !silent) {
       this.stopFollow();
-      // spin around the bridge itself, not a far-away target
-      if (this.controls.target.length() > 260) {
-        const p = CAMERA_PRESETS.find((c) => c.id === "aerial");
-        if (p) this.flyTo(p.pos, p.target);
-      }
+      // always spin around the arch
+      this.recentreOnArch();
     }
+  }
+
+  // Re-aim the orbit pivot at the arch, keeping the current viewing distance.
+  recentreOnArch() {
+    const pivot = new THREE.Vector3(...ARCH_PIVOT);
+    if (this.controls.target.distanceTo(pivot) < 0.5) return;
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    let dist = THREE.MathUtils.clamp(dir.length(), 60, 2400);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0.6, 0, 1);
+    dir.normalize();
+    const h = Math.max(this.camera.position.y, 26);
+    const pos = pivot.clone().addScaledVector(dir, dist * 0.92);
+    pos.y = h;
+    this.flyTo(pos.toArray(), ARCH_PIVOT);
   }
 
   flyTo(posArr, targetArr) {
@@ -342,14 +356,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=7")
+    fetch("./assets/models/bridge_paths.json?v=9")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=7",
+      "./assets/models/sundial_bridge.glb?v=9",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -553,7 +567,7 @@ class SundialBridgeApp {
       const yaw = Math.atan2(dir.x, dir.z);
       const laneSpeed = rnd(22, 31);
       this.highwayLanes.push({ origin, dir, yaw, sMin: lane.sMin, sMax: lane.sMax, speed: laneSpeed });
-      const count = 9;
+      const count = 16; // ~1 car / 190 m per lane over the 3.1 km corridor
       const sSpan = lane.sMax - lane.sMin;
       for (let i = 0; i < count; i++) {
         const grp = new THREE.Group();
@@ -570,15 +584,17 @@ class SundialBridgeApp {
           grp.add(body, cabin);
         }
         const len = isBus ? 5.8 : 2.27;
-        for (const sx of [-0.62, 0.62]) {
-          const h = new THREE.Mesh(lampGeo, headMat);
-          h.position.set(sx, 0.7, len);
-          const t = new THREE.Mesh(lampGeo, tailMat);
-          t.position.set(sx, 0.78, -len);
-          const tr = new THREE.Mesh(trailGeo, tailTrailMat);
-          tr.position.set(sx, 0.7, -len - 4.6);
-          grp.add(h, t, tr);
-        }
+        // paired lamps merged into single wide meshes (keeps draw calls low on the 3 km corridor)
+        const h = new THREE.Mesh(lampGeo, headMat);
+        h.scale.x = 4.3;
+        h.position.set(0, 0.7, len);
+        const t = new THREE.Mesh(lampGeo, tailMat);
+        t.scale.x = 4.3;
+        t.position.set(0, 0.78, -len);
+        const tr = new THREE.Mesh(trailGeo, tailTrailMat);
+        tr.scale.x = 4.6;
+        tr.position.set(0, 0.7, -len - 4.6);
+        grp.add(h, t, tr);
         const hTrail = new THREE.Mesh(trailGeo, headTrailMat);
         hTrail.scale.set(2.4, 0.6, 0.6);
         hTrail.position.set(0, 0.5, len + 3.0);
@@ -674,7 +690,7 @@ class SundialBridgeApp {
     if (kind === "drive" && this.highwayLanes?.length) {
       const nb = this.highwayLanes.filter((l) => l.dir.dot(this.highwayLanes[this.highwayLanes.length - 1].dir) > 0);
       const lane = nb[Math.min(3, nb.length - 1)];
-      this.follow = { kind, lane, s: -380, speed: 24 };
+      this.follow = { kind, lane, s: -650, speed: 24 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
       this.follow = { kind, agent: this.cyclistAgents[1] };
     } else if (kind === "walk") {
@@ -700,6 +716,8 @@ class SundialBridgeApp {
     this.camera.near = 2.0;
     this.camera.fov = 44;
     this.camera.updateProjectionMatrix();
+    // hand the orbit pivot back to the arch
+    this.recentreOnArch();
   }
 
   updateFollow(dt) {
@@ -708,7 +726,7 @@ class SundialBridgeApp {
     let pos, look;
     if (f.kind === "drive") {
       f.s += f.speed * dt;
-      if (f.s > 420) f.s = -420;
+      if (f.s > 1500) f.s = -1500;
       const L = f.lane;
       pos = L.origin.clone().addScaledVector(L.dir, f.s).addScaledVector(up, 1.35);
       look = pos.clone().addScaledVector(L.dir, 60).addScaledVector(up, 3.2);

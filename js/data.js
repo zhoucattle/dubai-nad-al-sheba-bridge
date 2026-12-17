@@ -307,17 +307,30 @@ export const HOTSPOTS = [
   }
 ];
 
+// Orbit pivot = centre of the sundial arch (three.js coords: x, y-up, z = -north).
+// Every orbit view (manual drag and auto-rotate) revolves around this point.
+export const ARCH_PIVOT = [-8.9, 13.0, -9.35];
+
+// Camera placed on the ray pivot -> subject, beyond the subject, so a detail
+// sits in the foreground while the view still orbits around the arch.
+function frameFrom(subject, dist, lift) {
+  const dx = subject[0] - ARCH_PIVOT[0];
+  const dz = subject[2] - ARCH_PIVOT[2];
+  const l = Math.hypot(dx, dz) || 1;
+  return [+(subject[0] + (dx / l) * dist).toFixed(2), subject[1] + lift, +(subject[2] + (dz / l) * dist).toFixed(2)];
+}
+
 export const CAMERA_PRESETS = [
-  { id: "aerial", labelZh: "全桥鸟瞰", labelEn: "Aerial", pos: rotLocal(75, -210, 96), target: rotLocal(18, -40, 4) },
+  { id: "aerial", labelZh: "全桥鸟瞰", labelEn: "Aerial", pos: rotLocal(70, -205, 98), target: ARCH_PIVOT },
   { id: "drive", labelZh: "车行视角", labelEn: "Drive E44", follow: "drive" },
   { id: "ride", labelZh: "骑行视角", labelEn: "Ride Deck", follow: "ride" },
   { id: "walk", labelZh: "步行视角", labelEn: "Walk", follow: "walk" },
-  { id: "skyline", labelZh: "天际夜景", labelEn: "Skyline", pos: [-110, 56, 235], target: [80, 35, -360] },
-  { id: "masterplan", labelZh: "城市总图", labelEn: "Urban Plan", pos: [-1450, 1120, 1650], target: [200, 50, -950] },
-  { id: "highway", labelZh: "高速仰视", labelEn: "E44 Vista", pos: rotLocal(-38, -145, 7.5), target: rotLocal(-36, 35, 11) },
-  { id: "mashrabiya", labelZh: "窗花特写", labelEn: "Mashrabiya", pos: rotLocal(-62, -96, 24), target: rotLocal(-42, 12, 10.5) },
-  { id: "east_plaza", labelZh: "东侧看台", labelEn: "East Plaza", pos: rotLocal(72, -118, 22), target: rotLocal(76, -8, 9.5) },
-  { id: "dxbike", labelZh: "DXBIKE驿站", labelEn: "DXBIKE Hub", pos: rotLocal(72, -118, 24), target: rotLocal(84, -22, 6.5) }
+  { id: "skyline", labelZh: "天际夜景", labelEn: "Skyline", pos: [-120, 58, 240], target: ARCH_PIVOT },
+  { id: "masterplan", labelZh: "城市总图", labelEn: "Urban Plan", pos: [-1350, 1050, 1500], target: ARCH_PIVOT },
+  { id: "highway", labelZh: "高速仰视", labelEn: "E44 Vista", pos: rotLocal(-30, -150, 6.5), target: ARCH_PIVOT },
+  { id: "mashrabiya", labelZh: "窗花特写", labelEn: "Mashrabiya", pos: frameFrom(rotLocal(-42, 12, 10.5), 34, 9), target: ARCH_PIVOT },
+  { id: "east_plaza", labelZh: "东侧看台", labelEn: "East Plaza", pos: frameFrom(rotLocal(76, -8, 9.5), 42, 12), target: ARCH_PIVOT },
+  { id: "dxbike", labelZh: "DXBIKE驿站", labelEn: "DXBIKE Hub", pos: frameFrom(rotLocal(84, -22, 6.5), 30, 8), target: ARCH_PIVOT }
 ];
 
 export const MOOD_PRESETS = {

@@ -6,7 +6,8 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=7";
+} from "./data.js?v=9";
+import { ICONS } from "./icons.js?v=9";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -66,7 +67,8 @@ export class BridgeUI {
       btn.type = "button";
       btn.className = "seg-btn" + (idx === 0 ? " active" : "") + (p.follow ? " follow" : "");
       btn.dataset.cam = p.id;
-      btn.textContent = this.t(p.labelZh, p.labelEn);
+      btn.title = this.t(p.labelZh, p.labelEn);
+      btn.innerHTML = `<span class="seg-ico">${ICONS[p.id] || ""}</span><span class="seg-txt">${this.t(p.labelZh, p.labelEn)}</span>`;
       btn.addEventListener("click", () => {
         this.setActiveSegment(camWrap, btn);
         if (p.follow) this.app.startFollow(p.follow);
@@ -83,7 +85,7 @@ export class BridgeUI {
       btn.type = "button";
       btn.className = "seg-btn" + (m.id === "night" ? " active" : "");
       btn.dataset.mood = m.id;
-      btn.textContent = this.t(m.labelZh, m.labelEn);
+      btn.innerHTML = `<span class="seg-ico mood-ico mood-${m.id}">${ICONS[m.id] || ""}</span><span class="seg-txt">${this.t(m.labelZh, m.labelEn)}</span>`;
       btn.addEventListener("click", () => {
         this.setActiveSegment(moodWrap, btn);
         this.app.applyMood(m.id);
@@ -106,11 +108,45 @@ export class BridgeUI {
       });
       matWrap.appendChild(btn);
     });
+
+    // V7: sliding gold glider behind the active segment of each group
+    [camWrap, moodWrap, matWrap].forEach((wrap) => {
+      wrap.classList.add("seg-group");
+      const g = document.createElement("span");
+      g.className = "seg-glider";
+      wrap.prepend(g);
+    });
+    document.querySelectorAll("[data-icon]").forEach((el) => {
+      el.innerHTML = ICONS[el.dataset.icon] || "";
+    });
+    if (!this._gliderBound) {
+      this._gliderBound = true;
+      window.addEventListener("resize", () => this.updateGliders());
+      document.querySelectorAll(".dock-row").forEach((r) => r.addEventListener("scroll", () => this.updateGliders(), { passive: true }));
+    }
+    requestAnimationFrame(() => this.updateGliders(true));
+    setTimeout(() => this.updateGliders(true), 400);
+  }
+
+  updateGliders(instant = false) {
+    document.querySelectorAll(".seg-group").forEach((wrap) => {
+      const g = wrap.querySelector(".seg-glider");
+      const a = wrap.querySelector(".seg-btn.active");
+      if (!g) return;
+      if (!a) { g.style.opacity = "0"; return; }
+      if (instant) g.style.transition = "none";
+      g.style.opacity = "1";
+      g.style.width = a.offsetWidth + "px";
+      g.style.height = a.offsetHeight + "px";
+      g.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`;
+      if (instant) requestAnimationFrame(() => (g.style.transition = ""));
+    });
   }
 
   setActiveSegment(container, activeBtn) {
     container.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
     activeBtn.classList.add("active");
+    this.updateGliders();
   }
 
   buildHotspots() {
