@@ -1,0 +1,938 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+import { CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=6";
+import { BridgeUI } from "./ui.js?v=6";
+import { DubaiAmbientAudio } from "./audio.js?v=6";
+
+const C41 = Math.cos((41 * Math.PI) / 180);
+const S41 = Math.sin((41 * Math.PI) / 180);
+function rotLocalVec(lx, ly, lz) {
+  return new THREE.Vector3(lx * C41 + ly * S41, lz, lx * S41 - ly * C41);
+}
+
+class SundialBridgeApp {
+  constructor() {
+    this.container = document.getElementById("canvas-container");
+    this.autoRotate = true;
+    this.currentMoodId = "night";
+    this.currentMaterialId = "uhpc";
+
+    this.clock = new THREE.Clock();
+    this.flyAnim = null;
+    this.audio = new DubaiAmbientAudio();
+
+    this.groups = {
+      shell: [],
+      canopyWest: [],
+      canopyEast: [],
+      steel: [],
+      cycle: [],
+      sidewalk: [],
+      timber: [],
+      ledCyan: [],
+      ledGold: [],
+      ledArch: [],
+      interior: [],
+      skyline: [],
+      villas: [],
+      canalGlow: [],
+      canalWater: [],
+      parkGrass: [],
+      foliage: [],
+      highway: [],
+      ground: []
+    };
+    this.originalMatProps = new Map();
+
+    this.trafficAgents = [];
+    this.cyclistAgents = [];
+    this.walkerAgents = [];
+    this.trafficMeshes = [];
+    this.washLights = [];
+
+    this.initScene();
+    this.initSkyAndStars();
+    this.initLights();
+    this.initPostProcessing();
+    this.initControls();
+
+    this.ui = new BridgeUI(this);
+    this.initAutoMusicUnlock();
+    this.loadAssets();
+    this.bindResize();
+    this.animate();
+  }
+
+  initAutoMusicUnlock() {
+    const btnBgm = document.getElementById("btn-bgm");
+    const toast = document.getElementById("bgm-toast");
+
+    // Attempt immediate autoplay if browser permits; otherwise arm seamless first-gesture unlock
+    this.audio.start().then((started) => {
+      if (started) {
+        if (btnBgm) btnBgm.classList.add("active");
+      } else {
+        if (toast) setTimeout(() => toast.classList.add("show"), 1300);
+        const unlock = async () => {
+          window.removeEventListener("pointerdown", unlock);
+          window.removeEventListener("keydown", unlock);
+          if (toast) toast.classList.remove("show");
+          // Only start if user didn't click the explicit BGM button (which handles its own toggle)
+          const ok = await this.audio.start();
+          if (ok && btnBgm) btnBgm.classList.add("active");
+        };
+        window.addEventListener("pointerdown", unlock, { once: true });
+        window.addEventListener("keydown", unlock, { once: true });
+      }
+    });
+  }
+
+  initScene() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const isMobile = w <= 768;
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(MOOD_PRESETS.night.fogColor, MOOD_PRESETS.night.fogDensity);
+
+    // Near plane 2.0m for rock-solid depth buffer precision across 4km 1:1 Dubai GIS region
+    this.camera = new THREE.PerspectiveCamera(44, w / h, 2.0, 14000);
+    const p0 = CAMERA_PRESETS[0];
+    this.camera.position.set(...p0.pos);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance"
+    });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.65 : 2.0));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = MOOD_PRESETS.night.exposure;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.container.appendChild(this.renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = MOOD_PRESETS.night.envIntensity;
+    pmrem.dispose();
+  }
+
+  initSkyAndStars() {
+    const mood = MOOD_PRESETS.night;
+    this.skyUniforms = {
+      uTopColor: { value: new THREE.Color(mood.skyTop) },
+      uMidColor: { value: new THREE.Color(mood.skyMid) },
+      uHorizonColor: { value: new THREE.Color(mood.skyHorizon) },
+      uSunDir: { value: new THREE.Vector3(...mood.sunPos).normalize() },
+      uSunGlow: { value: 0.14 },
+      uCityGlow: { value: 1.0 }
+    };
+
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: this.skyUniforms,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        uniform float uSunGlow;
+        uniform float uCityGlow;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, uTopColor, smoothstep(0.22, 0.78, h));
+          float northArc = smoothstep(0.25, -0.85, dir.z);
+          float lowBand = exp(-h * 22.0);
+          col += vec3(0.95, 0.56, 0.24) * northArc * lowBand * uCityGlow * 0.26;
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += vec3(1.0, 0.68, 0.35) * pow(sunDot, 26.0) * uSunGlow;
+          col += vec3(1.0, 0.85, 0.65) * pow(sunDot, 200.0) * uSunGlow * 1.4;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 32, 24), skyMat);
+    this.scene.add(this.skyDome);
+
+    const starCount = 750;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.42;
+      const r = 5200;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi) + 120;
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    this.starMat = new THREE.PointsMaterial({
+      color: 0xdbe8ff,
+      size: 11.0,
+      transparent: true,
+      opacity: mood.starOpacity,
+      depthWrite: false
+    });
+    this.stars = new THREE.Points(starGeo, this.starMat);
+    this.scene.add(this.stars);
+  }
+
+  initLights() {
+    const mood = MOOD_PRESETS.night;
+    this.hemiLight = new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, mood.hemiIntensity);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(mood.sunColor, mood.sunIntensity);
+    this.sunLight.position.set(...mood.sunPos);
+    this.sunLight.castShadow = true;
+    const isMobile = window.innerWidth <= 768;
+    const sRes = isMobile ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.set(sRes, sRes);
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 950;
+    this.sunLight.shadow.camera.left = -240;
+    this.sunLight.shadow.camera.right = 240;
+    this.sunLight.shadow.camera.top = 240;
+    this.sunLight.shadow.camera.bottom = -240;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+
+    // Half-Cyan (West) / Half-Gold (East) Blue-Hour Colored PointLight Bounce Washes (matching image71/72)
+    const addWash = (lx, ly, lz, color, baseIntensity, distance) => {
+      const pt = new THREE.PointLight(color, baseIntensity, distance, 1.45);
+      pt.position.copy(rotLocalVec(lx, ly, lz));
+      this.scene.add(pt);
+      this.washLights.push({ light: pt, base: baseIntensity });
+    };
+    addWash(-78, 14, 11, 0x00ccff, 220, 155);    // West Mashrabiya & Desert Cyan Wash
+    addWash(-96, 60, 8, 0x00b4ff, 150, 125);     // West Ramp Cyan Spill
+    addWash(8, -2, 8.5, 0xff8814, 210, 135);     // Central-East E44 Molten Gold Reflection
+    addWash(78, -10, 13, 0xff9420, 195, 145);    // East Amphitheater Gold Wash
+    addWash(94, -52, 9, 0xff8618, 145, 125);     // East Terraced Park Gold Spill
+  }
+
+  initPostProcessing() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(w, h),
+      MOOD_PRESETS.night.bloomStrength,
+      0.55,
+      MOOD_PRESETS.night.bloomThreshold
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+  }
+
+  initControls() {
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.set(...CAMERA_PRESETS[0].target);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.06;
+    this.controls.rotateSpeed = 0.72;
+    this.controls.zoomSpeed = 0.95;
+    this.controls.panSpeed = 0.8;
+    this.controls.minDistance = 16;
+    this.controls.maxDistance = 3200;
+    this.controls.maxPolarAngle = Math.PI * 0.484;
+    this.controls.autoRotate = this.autoRotate;
+    this.controls.autoRotateSpeed = 0.36;
+    this.controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN
+    };
+
+    this.controls.addEventListener("start", () => {
+      this.flyAnim = null;
+      this.stopFollow();
+      this.controls.autoRotate = false; // pause while the user drags
+    });
+    this.controls.addEventListener("end", () => {
+      clearTimeout(this._resumeRot);
+      this._resumeRot = setTimeout(() => {
+        if (this.autoRotate && !this.follow) this.controls.autoRotate = true;
+      }, 2500);
+    });
+  }
+
+  setAutoRotate(enabled, silent = false) {
+    this.autoRotate = enabled;
+    this.controls.autoRotate = enabled;
+    const btn = document.getElementById("btn-orbit");
+    if (btn) btn.classList.toggle("active", enabled);
+    if (enabled && !silent) {
+      this.stopFollow();
+      // spin around the bridge itself, not a far-away target
+      if (this.controls.target.length() > 260) {
+        const p = CAMERA_PRESETS.find((c) => c.id === "aerial");
+        if (p) this.flyTo(p.pos, p.target);
+      }
+    }
+  }
+
+  flyTo(posArr, targetArr) {
+    this.stopFollow();
+    this.flyAnim = {
+      startPos: this.camera.position.clone(),
+      endPos: new THREE.Vector3(...posArr),
+      startTarget: this.controls.target.clone(),
+      endTarget: new THREE.Vector3(...targetArr),
+      t: 0,
+      duration: 1.15
+    };
+  }
+
+  loadAssets() {
+    const texLoader = new THREE.TextureLoader();
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const loadTex = (url, isColor = true) => {
+      const tex = texLoader.load(url);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.flipY = false;
+      tex.anisotropy = maxAniso;
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const textures = {
+      mashAlpha: loadTex("./assets/textures/mashrabiya_alpha.png", false),
+      mashColor: loadTex("./assets/textures/mashrabiya_color.png", true),
+      mashNormal: loadTex("./assets/textures/mashrabiya_normal.png", false),
+      cycleColor: loadTex("./assets/textures/cycle_asphalt_color.jpg", true),
+      cycleRough: loadTex("./assets/textures/cycle_asphalt_roughness.jpg", false),
+      sideColor: loadTex("./assets/textures/sidewalk_color.jpg", true),
+      sideRough: loadTex("./assets/textures/sidewalk_roughness.jpg", false),
+      timberColor: loadTex("./assets/textures/timber_color.jpg", true),
+      timberRough: loadTex("./assets/textures/timber_roughness.jpg", false),
+      highwayColor: loadTex("./assets/textures/highway_color.jpg", true),
+      highwayRough: loadTex("./assets/textures/highway_roughness.jpg", false),
+      cityWin: loadTex("./assets/textures/city_windows_emissive.png", true),
+      villaWin: loadTex("./assets/textures/villa_windows_emissive.png", true),
+      parkFoliage: loadTex("./assets/textures/park_foliage_color.jpg", true)
+    };
+
+    const bar = document.getElementById("loader-bar");
+    const status = document.getElementById("loader-status");
+
+    fetch("./assets/models/bridge_paths.json?v=6")
+      .then((r) => r.json())
+      .then((paths) => this.initDynamicAgents(paths))
+      .catch((err) => console.warn("Paths load warning:", err));
+
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      "./assets/models/sundial_bridge.glb?v=6",
+      (gltf) => {
+        bar.style.width = "100%";
+        const root = gltf.scene;
+        this.bindModelMaterials(root, textures);
+        this.scene.add(root);
+        this.applyMood(this.currentMoodId);
+        this.applyMaterialTheme(this.currentMaterialId);
+
+        setTimeout(() => {
+          document.getElementById("loader-overlay").classList.add("hidden");
+        }, 320);
+      },
+      (xhr) => {
+        if (xhr.total > 0) {
+          const pct = Math.min(95, Math.round((xhr.loaded / xhr.total) * 90) + 8);
+          bar.style.width = pct + "%";
+        }
+      },
+      (err) => {
+        console.error("GLB Load Error:", err);
+        status.textContent = "模型加载失败，请通过本地 HTTP 服务打开网页 (preview_local.bat)";
+      }
+    );
+  }
+
+  bindModelMaterials(root, tex) {
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+
+      const name = obj.name || "";
+      const mat = obj.material;
+      const mName = mat?.name || "";
+
+      if (mName.includes("Mat_Shell_White") || mName.includes("Mat_OBJ_Arch")) {
+        this.groups.shell.push(mat);
+      } else if (mName.includes("Mat_Glass_Pavilion")) {
+        mat.transparent = true;
+        mat.opacity = 0.42;
+        mat.roughness = 0.08;
+        mat.metalness = 0.25;
+        mat.side = THREE.DoubleSide;
+        mat.needsUpdate = true;
+      } else if (mName.includes("Mat_Canopy_West")) {
+        mat.map = tex.mashColor;
+        mat.alphaMap = tex.mashAlpha;
+        mat.normalMap = tex.mashNormal;
+        mat.normalScale = new THREE.Vector2(0.8, 0.8);
+        mat.alphaTest = 0.42;
+        mat.transparent = false;
+        mat.side = THREE.DoubleSide;
+        mat.emissive = new THREE.Color(0x28d7ff);
+        mat.emissiveIntensity = 0.52;
+        mat.needsUpdate = true;
+        this.groups.canopyWest.push(mat);
+      } else if (mName.includes("Mat_Canopy_East")) {
+        mat.map = tex.mashColor;
+        mat.alphaMap = tex.mashAlpha;
+        mat.normalMap = tex.mashNormal;
+        mat.normalScale = new THREE.Vector2(0.8, 0.8);
+        mat.alphaTest = 0.42;
+        mat.transparent = false;
+        mat.side = THREE.DoubleSide;
+        mat.emissive = new THREE.Color(0xffaa33);
+        mat.emissiveIntensity = 0.52;
+        mat.needsUpdate = true;
+        this.groups.canopyEast.push(mat);
+      } else if (mName.includes("Mat_Brushed_Steel")) {
+        this.groups.steel.push(mat);
+      } else if (mName.includes("Mat_Cycle_Track")) {
+        mat.map = tex.cycleColor;
+        mat.roughnessMap = tex.cycleRough;
+        mat.needsUpdate = true;
+        this.groups.cycle.push(mat);
+      } else if (mName.includes("Mat_Sidewalk_Amber")) {
+        mat.map = tex.sideColor;
+        mat.roughnessMap = tex.sideRough;
+        mat.needsUpdate = true;
+        this.groups.sidewalk.push(mat);
+      } else if (mName.includes("Mat_Timber_Teak")) {
+        mat.map = tex.timberColor;
+        mat.roughnessMap = tex.timberRough;
+        mat.needsUpdate = true;
+        this.groups.timber.push(mat);
+      } else if (mName.includes("Mat_LED_Cyan")) {
+        mat.color.set(0x38e8ff);
+        mat.emissive = new THREE.Color(0x24d4ff);
+        mat.emissiveIntensity = 3.1;
+        this.groups.ledCyan.push(mat);
+      } else if (mName.includes("Mat_LED_Gold")) {
+        mat.color.set(0xffbe4d);
+        mat.emissive = new THREE.Color(0xff9e2c);
+        mat.emissiveIntensity = 3.1;
+        this.groups.ledGold.push(mat);
+      } else if (mName.includes("Mat_LED_Arch")) {
+        mat.color.set(0xe4f0ff);
+        mat.emissive = new THREE.Color(0xcce4ff);
+        mat.emissiveIntensity = 2.5;
+        this.groups.ledArch.push(mat);
+      } else if (mName.includes("Mat_Warm_Interior")) {
+        mat.emissive = new THREE.Color(0xffb454);
+        mat.emissiveIntensity = 2.6;
+        this.groups.interior.push(mat);
+      } else if (mName.includes("Mat_Highway_Hero")) {
+        mat.roughnessMap = tex.highwayRough;
+        mat.roughness = 0.34;
+        mat.metalness = 0.14;
+        mat.needsUpdate = true;
+        obj.castShadow = false;
+        this.groups.highway.push(mat);
+      } else if (mName.includes("Mat_Highway_Asphalt") || mName.includes("Mat_Local_Road")) {
+        if (mName.includes("Mat_Highway_Asphalt")) {
+          mat.map = tex.highwayColor;
+          mat.roughnessMap = tex.highwayRough;
+          mat.roughness = 0.36;
+          mat.metalness = 0.14;
+          mat.needsUpdate = true;
+        }
+        obj.castShadow = false;
+        this.groups.highway.push(mat);
+      } else if (mName.includes("Mat_Road_Mark_") || mName.includes("Mat_Concrete_Barrier")) {
+        obj.castShadow = false;
+      } else if (mName.includes("Mat_Median_Sand")) {
+        obj.castShadow = false;
+        this.groups.ground.push(mat);
+      } else if (mName.includes("Mat_Context_Highrise") || mName.includes("Mat_Context_Midrise") || mName.includes("Mat_Context_Burj")) {
+        mat.emissive = new THREE.Color(0xffffff);
+        mat.emissiveMap = tex.cityWin;
+        mat.emissiveIntensity = mName.includes("Midrise") ? 0.95 : 1.35;
+        mat.needsUpdate = true;
+        obj.castShadow = false;
+        this.groups.skyline.push(mat);
+      } else if (mName.includes("Mat_Context_Villa")) {
+        mat.emissive = new THREE.Color(0xffffff);
+        mat.emissiveMap = tex.villaWin;
+        mat.emissiveIntensity = 1.05;
+        mat.needsUpdate = true;
+        obj.castShadow = false;
+        this.groups.villas.push(mat);
+      } else if (mName.includes("Mat_Canal_Glow")) {
+        mat.emissive = new THREE.Color(0x28c8ff);
+        mat.emissiveIntensity = 2.6;
+        obj.castShadow = false;
+        this.groups.canalGlow.push(mat);
+      } else if (mName.includes("Mat_Canal_Water")) {
+        mat.side = THREE.DoubleSide;
+        obj.castShadow = false;
+        this.groups.canalWater.push(mat);
+      } else if (mName.includes("Mat_Foliage_")) {
+        this.groups.foliage.push(mat);
+      } else if (mName.includes("Mat_Park_Grass")) {
+        mat.map = tex.parkFoliage || mat.map;
+        this.groups.parkGrass.push(mat);
+      } else if (mName.includes("Mat_Ground_Dark")) {
+        obj.castShadow = false;
+        this.groups.ground.push(mat);
+      } else if (name.startsWith("Context_")) {
+        obj.castShadow = false;
+      }
+
+      if (mat && !this.originalMatProps.has(mat)) {
+        this.originalMatProps.set(mat, {
+          color: mat.color.clone(),
+          roughness: mat.roughness,
+          metalness: mat.metalness,
+          map: mat.map
+        });
+      }
+    });
+  }
+
+  initDynamicAgents(paths) {
+    this.paths = paths;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+
+    // 1. Highway traffic on all 22 satellite-verified E44 lanes
+    const bodyGeo = new THREE.BoxGeometry(1.82, 0.62, 4.5);
+    const cabinGeo = new THREE.BoxGeometry(1.58, 0.52, 2.3);
+    const busGeo = new THREE.BoxGeometry(2.5, 2.9, 11.5);
+    const lampGeo = new THREE.BoxGeometry(0.38, 0.14, 0.06);
+    const trailGeo = new THREE.BoxGeometry(0.34, 0.2, 9.0);
+    const paint = [0xf2f2f0, 0x111317, 0x9aa1aa, 0x2b3a52, 0x8f1d1d, 0xd9d6cf, 0x56606b, 0x1f4d3a];
+    const paintMats = paint.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.28, metalness: 0.55 }));
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1118, roughness: 0.08, metalness: 0.4 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 2.0 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff2030, emissiveIntensity: 2.0 });
+    this.carLampMats = [headMat, tailMat];
+    const headTrailMat = new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.8, depthWrite: false });
+    const tailTrailMat = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.8, depthWrite: false });
+    this.trafficMeshes.push(headTrailMat, tailTrailMat);
+
+    this.highwayLanes = [];
+    (paths.highwayLanes || []).forEach((lane, li) => {
+      const origin = new THREE.Vector3(...lane.origin);
+      const dir = new THREE.Vector3(...lane.dir).normalize();
+      const yaw = Math.atan2(dir.x, dir.z);
+      const laneSpeed = rnd(22, 31);
+      this.highwayLanes.push({ origin, dir, yaw, sMin: lane.sMin, sMax: lane.sMax, speed: laneSpeed });
+      const count = 9;
+      const sSpan = lane.sMax - lane.sMin;
+      for (let i = 0; i < count; i++) {
+        const grp = new THREE.Group();
+        const isBus = Math.random() < 0.07 && li % 3 === 0;
+        if (isBus) {
+          const bus = new THREE.Mesh(busGeo, paintMats[Math.random() < 0.5 ? 0 : 5]);
+          bus.position.y = 1.65;
+          grp.add(bus);
+        } else {
+          const body = new THREE.Mesh(bodyGeo, paintMats[Math.floor(Math.random() * paintMats.length)]);
+          body.position.y = 0.62;
+          const cabin = new THREE.Mesh(cabinGeo, glassMat);
+          cabin.position.set(0, 1.18, -0.25);
+          grp.add(body, cabin);
+        }
+        const len = isBus ? 5.8 : 2.27;
+        for (const sx of [-0.62, 0.62]) {
+          const h = new THREE.Mesh(lampGeo, headMat);
+          h.position.set(sx, 0.7, len);
+          const t = new THREE.Mesh(lampGeo, tailMat);
+          t.position.set(sx, 0.78, -len);
+          const tr = new THREE.Mesh(trailGeo, tailTrailMat);
+          tr.position.set(sx, 0.7, -len - 4.6);
+          grp.add(h, t, tr);
+        }
+        const hTrail = new THREE.Mesh(trailGeo, headTrailMat);
+        hTrail.scale.set(2.4, 0.6, 0.6);
+        hTrail.position.set(0, 0.5, len + 3.0);
+        grp.add(hTrail);
+        grp.rotation.y = yaw;
+        this.scene.add(grp);
+        const s0 = lane.sMin + ((i + rnd(0.05, 0.6)) / count) * sSpan;
+        this.trafficAgents.push({ mesh: grp, origin, dir, s: s0, sMin: lane.sMin, sMax: lane.sMax, speed: laneSpeed * rnd(0.96, 1.04) });
+      }
+    });
+
+    // 2. Cyclists on the Z-shaped fast-current track (both directions)
+    const buildCurve = (pts) => new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+    const curves = [
+      { curve: buildCurve(paths.cyclePathEastbound), color: 0x38e8ff },
+      { curve: buildCurve(paths.cyclePathWestbound), color: 0xffbe4d }
+    ];
+    this.cycleCurves = curves.map((c) => c.curve);
+    const wheelGeo = new THREE.TorusGeometry(0.34, 0.04, 6, 18);
+    const frameGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.05, 5);
+    const torsoGeo = new THREE.CapsuleGeometry(0.17, 0.5, 4, 8);
+    const legGeo = new THREE.CapsuleGeometry(0.065, 0.5, 3, 6);
+    const headGeo = new THREE.SphereGeometry(0.13, 10, 8);
+    const helmetGeo = new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const lampOrb = new THREE.SphereGeometry(0.07, 6, 6);
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.5, metalness: 0.4 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc89a78, roughness: 0.7 });
+    const jerseys = [0x1b2330, 0xf2f2f2, 0x2a6fd6, 0xe0452b, 0x18a68a, 0xf0b43a];
+    curves.forEach(({ curve, color }) => {
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        const g = new THREE.Group();
+        const jersey = new THREE.MeshStandardMaterial({ color: jerseys[(i + (color & 7)) % jerseys.length], roughness: 0.55 });
+        const wF = new THREE.Mesh(wheelGeo, darkMat); wF.rotation.y = Math.PI / 2; wF.position.set(0, 0.34, 0.52);
+        const wB = new THREE.Mesh(wheelGeo, darkMat); wB.rotation.y = Math.PI / 2; wB.position.set(0, 0.34, -0.52);
+        const fr = new THREE.Mesh(frameGeo, darkMat); fr.rotation.x = Math.PI / 2; fr.position.set(0, 0.62, 0);
+        const torso = new THREE.Mesh(torsoGeo, jersey); torso.position.set(0, 1.12, -0.02); torso.rotation.x = 1.0;
+        const head = new THREE.Mesh(headGeo, skinMat); head.position.set(0, 1.42, 0.36);
+        const helmet = new THREE.Mesh(helmetGeo, jersey); helmet.position.copy(head.position); helmet.position.y += 0.03;
+        const legL = new THREE.Mesh(legGeo, darkMat); legL.position.set(-0.12, 0.72, -0.12);
+        const legR = new THREE.Mesh(legGeo, darkMat); legR.position.set(0.12, 0.72, -0.12);
+        const lamp = new THREE.Mesh(lampOrb, new THREE.MeshBasicMaterial({ color }));
+        lamp.position.set(0, 0.9, 0.62);
+        g.add(wF, wB, fr, torso, head, helmet, legL, legR, lamp);
+        this.scene.add(g);
+        this.cyclistAgents.push({ mesh: g, curve, u: (i + Math.random() * 0.4) / n, mps: rnd(5.5, 8.5), legs: [legL, legR], phase: Math.random() * 6 });
+      }
+    });
+
+    // 3. Pedestrians on the main-span sidewalk + strollers on the DXBIKE ramp
+    const personGeo = new THREE.CapsuleGeometry(0.2, 0.95, 4, 8);
+    const pHeadGeo = new THREE.SphereGeometry(0.12, 10, 8);
+    const clothes = [0xf1ece2, 0x2f3a4a, 0xb0563a, 0xdfc49a, 0x4c6d5c, 0x8a8fa0, 0x111111];
+    const makePerson = () => {
+      const wg = new THREE.Group();
+      const m = new THREE.MeshStandardMaterial({ color: clothes[Math.floor(Math.random() * clothes.length)], roughness: 0.75 });
+      const body = new THREE.Mesh(personGeo, m); body.position.y = 0.78;
+      const head = new THREE.Mesh(pHeadGeo, skinMat); head.position.y = 1.55;
+      wg.add(body, head);
+      wg.scale.setScalar(rnd(0.9, 1.06));
+      this.scene.add(wg);
+      return wg;
+    };
+    const df = paths.deckFrame;
+    if (df) {
+      const o = new THREE.Vector3(...df.origin);
+      const ax = new THREE.Vector3(...df.axis).normalize();
+      const lat = new THREE.Vector3(...df.lateral).normalize();
+      for (let i = 0; i < 14; i++) {
+        const side = i % 2 === 0 ? df.nLeft + 0.75 : df.nLeft + 1.45;
+        const dir = i % 3 === 0 ? -1 : 1;
+        this.walkerAgents.push({
+          mesh: makePerson(), kind: "deck", o, ax, lat, n: side + rnd(-0.15, 0.15), y: df.deckY,
+          t: rnd(-40, 3), tMin: -41, tMax: 3.5, dir, mps: rnd(0.9, 1.4), phase: Math.random() * 6
+        });
+      }
+    }
+    if (paths.branchRampPath && paths.branchRampPath.length > 3) {
+      const rampCurve = buildCurve(paths.branchRampPath);
+      for (let i = 0; i < 6; i++) {
+        this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: rampCurve, u: i / 6, dir: i % 2 === 0 ? 1 : -1, speed: rnd(0.008, 0.012), phase: Math.random() * 6 });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // First-person follow cameras: drive along E44, ride on the deck, walk the sidewalk
+  // ---------------------------------------------------------------------------
+  startFollow(kind) {
+    this.stopFollow();
+    this.flyAnim = null;
+    this.setAutoRotate(false, true);
+    if (kind === "drive" && this.highwayLanes?.length) {
+      const nb = this.highwayLanes.filter((l) => l.dir.dot(this.highwayLanes[this.highwayLanes.length - 1].dir) > 0);
+      const lane = nb[Math.min(3, nb.length - 1)];
+      this.follow = { kind, lane, s: -380, speed: 24 };
+    } else if (kind === "ride" && this.cyclistAgents.length) {
+      this.follow = { kind, agent: this.cyclistAgents[1] };
+    } else if (kind === "walk") {
+      const w = this.walkerAgents.find((a) => a.kind === "deck");
+      if (!w) return;
+      w.dir = 1; w.t = -40;
+      w.mesh.visible = false;
+      this.follow = { kind, agent: w };
+    } else {
+      return;
+    }
+    document.getElementById("hotspots-layer").style.visibility = "hidden";
+    this.camera.near = 0.3;
+    this.camera.fov = 58;
+    this.camera.updateProjectionMatrix();
+  }
+
+  stopFollow() {
+    if (!this.follow) return;
+    if (this.follow.kind === "walk") this.follow.agent.mesh.visible = true;
+    this.follow = null;
+    document.getElementById("hotspots-layer").style.visibility = "";
+    this.camera.near = 2.0;
+    this.camera.fov = 44;
+    this.camera.updateProjectionMatrix();
+  }
+
+  updateFollow(dt) {
+    const f = this.follow;
+    const up = new THREE.Vector3(0, 1, 0);
+    let pos, look;
+    if (f.kind === "drive") {
+      f.s += f.speed * dt;
+      if (f.s > 420) f.s = -420;
+      const L = f.lane;
+      pos = L.origin.clone().addScaledVector(L.dir, f.s).addScaledVector(up, 1.35);
+      look = pos.clone().addScaledVector(L.dir, 60).addScaledVector(up, 3.2);
+    } else if (f.kind === "ride") {
+      const a = f.agent;
+      const len = a.len || a.curve.getLength();
+      const back = a.curve.getPointAt((a.u - 3.8 / len + 1) % 1);
+      const ahead = a.curve.getPointAt((a.u + 16 / len) % 1);
+      pos = back.addScaledVector(up, 2.05);
+      look = ahead.addScaledVector(up, 1.4);
+    } else {
+      const a = f.agent;
+      pos = a.mesh.position.clone().addScaledVector(up, 1.62);
+      look = pos.clone().addScaledVector(a.ax, 20 * a.dir).addScaledVector(up, 0.8);
+    }
+    this.camera.position.lerp(pos, Math.min(1, dt * 8));
+    this.controls.target.lerp(look, Math.min(1, dt * 8));
+    this.camera.lookAt(this.controls.target);
+  }
+
+  applyMood(moodId) {
+    this.currentMoodId = moodId;
+    const m = MOOD_PRESETS[moodId] || MOOD_PRESETS.night;
+
+    this.skyUniforms.uTopColor.value.set(m.skyTop);
+    this.skyUniforms.uMidColor.value.set(m.skyMid);
+    this.skyUniforms.uHorizonColor.value.set(m.skyHorizon);
+    this.skyUniforms.uSunDir.value.set(...m.sunPos).normalize();
+    this.skyUniforms.uSunGlow.value = moodId === "night" || moodId === "maquette" ? 0.14 : 0.88;
+    this.skyUniforms.uCityGlow.value = moodId === "night" ? 1.0 : 0.0;
+
+    this.scene.fog.color.set(m.fogColor);
+    this.scene.fog.density = m.fogDensity;
+
+    this.sunLight.color.set(m.sunColor);
+    this.sunLight.intensity = m.sunIntensity;
+    this.sunLight.position.set(...m.sunPos);
+
+    this.hemiLight.color.set(m.hemiSky);
+    this.hemiLight.groundColor.set(m.hemiGround);
+    this.hemiLight.intensity = m.hemiIntensity;
+
+    this.scene.environmentIntensity = m.envIntensity;
+    this.renderer.toneMappingExposure = m.exposure;
+    this.bloomPass.strength = m.bloomStrength;
+    this.bloomPass.threshold = m.bloomThreshold;
+
+    this.starMat.opacity = m.starOpacity;
+
+    this.groups.ledCyan.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity));
+    this.groups.ledGold.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity));
+    this.groups.ledArch.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.82));
+    this.groups.canopyWest.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
+    this.groups.canopyEast.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
+    this.groups.interior.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.85));
+    this.groups.skyline.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow));
+    this.groups.villas.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow * 0.9));
+    this.groups.canalGlow.forEach((mat) => (mat.emissiveIntensity = m.canalGlow));
+
+    this.washLights.forEach((w) => {
+      w.light.intensity = w.base * m.pointWash;
+    });
+
+    this.trafficMeshes.forEach((tm) => {
+      tm.opacity = moodId === "night" ? m.trafficGlow * 0.8 : 0;
+      tm.visible = moodId === "night";
+    });
+    const lampI = moodId === "night" ? 3.2 : 0.7;
+    (this.carLampMats || []).forEach((lm) => (lm.emissiveIntensity = lampI));
+
+    if (moodId === "maquette") {
+      // Crisp Museum Architectural White Model Mode (matching image60.jpg!)
+      this.groups.skyline.forEach((m2) => m2.color.set(0xe9edf3));
+      this.groups.villas.forEach((m2) => m2.color.set(0xe3e7ee));
+      this.groups.highway.forEach((m2) => {
+        m2.color.set(0xc8cfd9);
+        m2.roughness = 0.78;
+      });
+      this.groups.ground.forEach((m2) => m2.color.set(0xdde2ea));
+      this.groups.canalWater.forEach((m2) => {
+        m2.color.set(0x1f5ca8);
+        m2.emissive.set(0x133e75);
+        m2.emissiveIntensity = 0.25;
+      });
+      this.groups.parkGrass.forEach((m2) => m2.color.set(0xcbd4c7));
+      this.groups.foliage.forEach((m2) => m2.color.set(0xb8c4b4));
+    } else {
+      [...this.groups.skyline, ...this.groups.villas, ...this.groups.highway, ...this.groups.ground, ...this.groups.canalWater, ...this.groups.parkGrass, ...this.groups.foliage].forEach((m2) => {
+        const orig = this.originalMatProps.get(m2);
+        if (orig) m2.color.copy(orig.color);
+      });
+      if (moodId === "sunset") {
+        this.groups.ground.forEach((m2) => m2.color.set(0x7d5c3e));
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
+      } else if (moodId === "sunrise") {
+        this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
+      } else {
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.34));
+      }
+      this.groups.canalWater.forEach((m2) => {
+        m2.emissive.set(0x051833);
+        m2.emissiveIntensity = 0.45;
+      });
+    }
+  }
+
+  applyMaterialTheme(themeId) {
+    this.currentMaterialId = themeId;
+    const theme = MATERIAL_THEMES[themeId] || MATERIAL_THEMES.uhpc;
+
+    this.groups.shell.forEach((mat) => {
+      mat.color.set(theme.shellColor);
+      mat.metalness = theme.shellMetal;
+      mat.roughness = theme.shellRough;
+    });
+
+    [...this.groups.canopyWest, ...this.groups.canopyEast].forEach((mat) => {
+      mat.color.set(theme.canopyColor);
+      mat.metalness = theme.canopyMetal;
+      mat.roughness = theme.canopyRough;
+    });
+
+    this.groups.steel.forEach((mat) => {
+      mat.color.set(theme.steelColor);
+    });
+
+    const deckMats = [...this.groups.cycle, ...this.groups.sidewalk, ...this.groups.timber];
+    deckMats.forEach((mat) => {
+      const orig = this.originalMatProps.get(mat);
+      if (!orig) return;
+      if (theme.clayOverride) {
+        mat.map = null;
+        mat.color.set(0xe8eaef);
+        mat.roughness = 0.72;
+      } else {
+        mat.map = orig.map;
+        mat.color.copy(orig.color);
+        mat.roughness = orig.roughness;
+      }
+      mat.needsUpdate = true;
+    });
+  }
+
+  bindResize() {
+    window.addEventListener("resize", () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+      this.composer.setSize(w, h);
+      this.bloomPass.setSize(w, h);
+    });
+  }
+
+  animate() {
+    requestAnimationFrame(() => this.animate());
+
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const elapsed = this.clock.elapsedTime;
+
+    if (this.flyAnim) {
+      this.flyAnim.t += dt / this.flyAnim.duration;
+      const raw = Math.min(1.0, this.flyAnim.t);
+      const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+      this.camera.position.lerpVectors(this.flyAnim.startPos, this.flyAnim.endPos, ease);
+      this.controls.target.lerpVectors(this.flyAnim.startTarget, this.flyAnim.endTarget, ease);
+      if (raw >= 1.0) this.flyAnim = null;
+    }
+
+    // Highway traffic
+    for (const car of this.trafficAgents) {
+      car.s += car.speed * dt;
+      if (car.s > car.sMax) car.s = car.sMin;
+      car.mesh.position.copy(car.origin).addScaledVector(car.dir, car.s);
+    }
+
+    // Cyclists: constant metres-per-second along each curve, pedalling legs
+    for (const cyc of this.cyclistAgents) {
+      if (!cyc.len) cyc.len = cyc.curve.getLength();
+      cyc.u = (cyc.u + (cyc.mps * dt) / cyc.len) % 1.0;
+      const pt = cyc.curve.getPointAt(cyc.u);
+      const tan = cyc.curve.getTangentAt(cyc.u);
+      cyc.mesh.position.copy(pt);
+      cyc.mesh.lookAt(pt.x + tan.x, pt.y + tan.y, pt.z + tan.z);
+      const ph = elapsed * cyc.mps * 1.6 + cyc.phase;
+      cyc.legs[0].rotation.x = Math.sin(ph) * 0.55;
+      cyc.legs[1].rotation.x = -Math.sin(ph) * 0.55;
+    }
+
+    // Pedestrians
+    for (const wk of this.walkerAgents) {
+      if (wk.kind === "deck") {
+        wk.t += wk.dir * wk.mps * dt;
+        if (wk.t > wk.tMax) { wk.t = wk.tMax; wk.dir = -1; }
+        if (wk.t < wk.tMin) { wk.t = wk.tMin; wk.dir = 1; }
+        const p = wk.o.clone().addScaledVector(wk.ax, wk.t).addScaledVector(wk.lat, wk.n);
+        p.y = wk.y + Math.abs(Math.sin(elapsed * 5.2 + wk.phase)) * 0.04;
+        wk.mesh.position.copy(p);
+        const fwd = wk.ax.clone().multiplyScalar(wk.dir);
+        wk.mesh.lookAt(p.x + fwd.x, p.y, p.z + fwd.z);
+      } else {
+        wk.u += wk.dir * wk.speed * dt;
+        if (wk.u >= 1.0) { wk.u = 1.0; wk.dir = -1; }
+        else if (wk.u <= 0.0) { wk.u = 0.0; wk.dir = 1; }
+        const pt = wk.curve.getPointAt(wk.u);
+        pt.y += Math.abs(Math.sin(elapsed * 5.2 + wk.phase)) * 0.04;
+        wk.mesh.position.copy(pt);
+      }
+    }
+
+    // Blue-Hour Breathing Night Pulse Glow
+    if (this.currentMoodId === "night") {
+      const base = MOOD_PRESETS.night.ledIntensity;
+      const waveA = base * (0.86 + 0.20 * Math.sin(elapsed * 1.4));
+      const waveB = base * (0.86 + 0.20 * Math.sin(elapsed * 1.4 + Math.PI * 0.6));
+      this.groups.ledCyan.forEach((m) => (m.emissiveIntensity = waveA));
+      this.groups.ledGold.forEach((m) => (m.emissiveIntensity = waveB));
+      this.groups.ledArch.forEach((m) => (m.emissiveIntensity = (waveA + waveB) * 0.42));
+    }
+
+    if (this.follow) this.updateFollow(dt);
+    else this.controls.update();
+    this.ui.updateProjections(this.camera, window.innerWidth, window.innerHeight);
+    this.composer.render();
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  new SundialBridgeApp();
+});

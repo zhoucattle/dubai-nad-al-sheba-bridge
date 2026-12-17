@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>迪拜 Nad Al Sheba 骑行改造桥 · Sundial Bridge 3D 交互展厅</title>
+  <link rel="stylesheet" href="./css/style.css?v=6" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div id="loader-overlay">
+    <div class="loader-emblem">
+      <svg viewBox="0 0 120 60" fill="none">
+        <path d="M8 46 Q60 6 112 46" stroke="url(#g1)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M4 48 L116 48" stroke="url(#g2)" stroke-width="2.5" stroke-linecap="round"/>
+        <defs>
+          <linearGradient id="g1" x1="0" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#38d9ff"/>
+            <stop offset="100%" stop-color="#e5b96f"/>
+          </linearGradient>
+          <linearGradient id="g2" x1="0" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#38d9ff" stop-opacity="0.7"/>
+            <stop offset="100%" stop-color="#e5b96f" stop-opacity="0.7"/>
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+    <div class="loader-title">THE SUNDIAL BRIDGE · DUBAI</div>
+    <div class="loader-sub" id="loader-status">正在加载高精度三维桥梁模型 (GLB)...</div>
+    <div class="loader-bar-wrap"><div id="loader-bar"></div></div>
+  </div>
+
+  <!-- 3D WebGL Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- 3D Dimension Callouts Layer (toggled via button) -->
+  <div id="dim-callouts-layer" style="display:none;"></div>
+
+  <!-- 3D Projected Hotspots Layer -->
+  <div id="hotspots-layer"></div>
+
+  <!-- Mobile / Desktop Touch Gesture Hint -->
+  <div id="gesture-hint" class="gesture-hint" data-zh="单指/左键拖动旋转 · 双指/滚轮缩放 · 点击编号查看原版效果图" data-en="Drag to Orbit · Pinch/Scroll to Zoom · Tap Pins for Renderings">
+    单指/左键拖动旋转 · 双指/滚轮缩放 · 点击编号查看原版效果图
+  </div>
+  <div id="bgm-toast" class="bgm-toast" data-zh="🎵 点击屏幕任意处开启迪拜夜景沉浸配乐" data-en="🎵 Tap anywhere to enable ambient soundtrack">
+    🎵 点击屏幕任意处开启迪拜夜景沉浸配乐
+  </div>
+
+  <!-- Top Header & Quick Actions -->
+  <header class="top-bar">
+    <div class="brand-card glass">
+      <div class="brand-badge">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="url(#bgrad)" stroke-width="2" stroke-linecap="round">
+          <path d="M3 17h18M5 17C8 8 16 8 19 17"/>
+          <defs>
+            <linearGradient id="bgrad" x1="3" y1="8" x2="21" y2="17" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38d9ff"/><stop offset="100%" stop-color="#e5b96f"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title" data-zh="迪拜 Nad Al Sheba 骑行改造桥 · 日晷之桥" data-en="Dubai Nad Al Sheba Cycling Bridge · Sundial Bridge">
+          迪拜 Nad Al Sheba 骑行改造桥 · 日晷之桥
+        </div>
+        <div class="brand-subtitle">
+          <span data-zh="跨 E44 阿尔凯尔高速" data-en="Al Khail Rd (E44) Crossing">跨 E44 阿尔凯尔高速</span>
+          <span class="coord-chip">25.1725°N, 55.2717°E</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="btn-specs" class="pill-btn" type="button">
+        <span>📐</span>
+        <span data-zh="真实尺寸与断面" data-en="Dimensions & Section">真实尺寸与断面</span>
+      </button>
+      <button id="btn-dim-3d" class="pill-btn" type="button">
+        <span>📏</span>
+        <span data-zh="3D 标尺" data-en="3D Callouts">3D 标尺</span>
+      </button>
+      <button id="btn-gallery" class="pill-btn" type="button">
+        <span>🖼️</span>
+        <span data-zh="效果图图集 (21)" data-en="Gallery (21)">效果图图集 (21)</span>
+      </button>
+      <button id="btn-hotspots" class="pill-btn active" type="button">
+        <span class="dot-live"></span>
+        <span data-zh="热点标注" data-en="Hotspots">热点标注</span>
+      </button>
+      <button id="btn-orbit" class="pill-btn active" type="button">
+        <span>🔄</span>
+        <span data-zh="自动旋转" data-en="Auto-Rotate">自动旋转</span>
+      </button>
+      <button id="btn-bgm" class="pill-btn" type="button" title="Ambient Lounge BGM">
+        <span class="eq-bars"><i></i><i></i><i></i></span>
+        <span data-zh="背景音乐" data-en="Music">背景音乐</span>
+      </button>
+      <button id="btn-lang" class="pill-btn lang-btn" type="button" title="中文 / English"><span class="lang-zh">中</span><span class="lang-sep">/</span><span class="lang-en">EN</span></button>
+    </div>
+  </header>
+
+  <!-- Left Drawer: Verified Real-World Dimensions & Interactive Cross-Section -->
+  <aside id="specs-drawer" class="specs-drawer glass closed">
+    <div class="detail-header">
+      <div>
+        <div class="detail-tag" data-zh="REAL-WORLD ENGINEERING SPECS" data-en="REAL-WORLD ENGINEERING SPECS">REAL-WORLD ENGINEERING SPECS</div>
+        <div class="detail-title" data-zh="真实尺寸核验与改造断面对比" data-en="Verified Dimensions & Section Comparison">真实尺寸核验与改造断面对比</div>
+      </div>
+      <button id="btn-close-specs" class="icon-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="specs-body">
+      <div>
+        <div class="spec-section-title">
+          <span data-zh="现状桥体实测（OSM + 卫星标定 + PPT）" data-en="Existing Bridge (OSM + Satellite + PPT)">现状桥体实测（OSM + 卫星标定 + PPT）</span>
+        </div>
+        <div id="specs-existing" class="spec-list"></div>
+      </div>
+
+      <div>
+        <div class="spec-section-title">
+          <span data-zh="改造“日晷之桥”方案尺寸" data-en="Renovated 'Sundial Bridge' Concept">改造“日晷之桥”方案尺寸</span>
+        </div>
+        <div id="specs-proposed" class="spec-list"></div>
+      </div>
+
+      <div class="svg-diagram-box">
+        <div class="spec-section-title" style="margin-bottom:8px;">
+          <span data-zh="主跨横断面对比（现状 6.0m → 改造 10.0m）" data-en="Cross-Section (Existing 6.0m → Proposed 10.0m)">主跨横断面对比（现状 6.0m → 改造 10.0m）</span>
+        </div>
+        <svg viewBox="0 0 340 165" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:sans-serif;">
+          <!-- Existing 6.0m -->
+          <text x="10" y="14" fill="#9aa7bd" font-size="10">现状桥面 (外宽 ~6.0m / 净宽 ~5.2m)</text>
+          <rect x="78" y="22" width="8" height="22" rx="2" fill="#9ea8b8"/>
+          <rect x="86" y="24" width="112" height="18" fill="#4f6d84"/>
+          <rect x="198" y="24" width="66" height="18" fill="#8f7858"/>
+          <rect x="264" y="22" width="8" height="22" rx="2" fill="#9ea8b8"/>
+          <text x="142" y="36" fill="#fff" font-size="8.5" text-anchor="middle">骑行 3.2m</text>
+          <text x="231" y="36" fill="#fff" font-size="8.5" text-anchor="middle">步行 2.0m</text>
+          <line x1="78" y1="52" x2="272" y2="52" stroke="#38d9ff" stroke-width="1"/>
+          <text x="175" y="63" fill="#38d9ff" font-size="9" text-anchor="middle">← ~6.0 m →</text>
+
+          <!-- Proposed 10.0m -->
+          <text x="10" y="88" fill="#e5b96f" font-size="10" font-weight="600">改造主跨 (外宽 ~10.0m · Fast Current 4分区)</text>
+          <path d="M22 98 L34 98 L38 118 L302 118 L306 98 L318 98 L314 128 Q170 142 26 128 Z" fill="#eceae4" opacity="0.92"/>
+          <rect x="38" y="102" width="44" height="16" fill="#c78942"/>
+          <rect x="82" y="102" width="176" height="16" fill="#4f6d84"/>
+          <line x1="170" y1="102" x2="170" y2="118" stroke="#eeb248" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <rect x="258" y="102" width="44" height="16" fill="#c78942"/>
+          <text x="60" y="113" fill="#fff" font-size="8" text-anchor="middle">步行1.6m</text>
+          <text x="126" y="113" fill="#fff" font-size="8.5" text-anchor="middle">骑行 2.5m</text>
+          <text x="214" y="113" fill="#fff" font-size="8.5" text-anchor="middle">骑行 2.5m</text>
+          <text x="280" y="113" fill="#fff" font-size="8" text-anchor="middle">步行1.6m</text>
+          <line x1="22" y1="146" x2="318" y2="146" stroke="#e5b96f" stroke-width="1.2"/>
+          <text x="170" y="159" fill="#e5b96f" font-size="9.5" font-weight="600" text-anchor="middle">← ~10.0 m 主跨（两端观景台展宽至 19–22 m）→</text>
+        </svg>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Slide-Over Card: Hotspot Narrative + Clickable Original PPT Render -->
+  <aside id="detail-card" class="detail-card glass closed">
+    <div class="detail-header">
+      <div>
+        <div id="detail-tag" class="detail-tag">01 FAST CURRENT</div>
+        <div id="detail-title" class="detail-title">竞速骑行主廊道</div>
+      </div>
+      <button id="btn-close-detail" class="icon-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="detail-body">
+      <p id="detail-desc" class="detail-desc"></p>
+      <div id="render-preview-wrap" class="render-preview-wrap">
+        <img id="detail-render-img" src="" alt="Original Rendering" />
+        <div class="render-caption">
+          <span id="detail-render-label">Slide 22</span>
+          <span class="zoom-pill" data-zh="点击放大对比原图" data-en="Click to Zoom">点击放大对比原图</span>
+        </div>
+      </div>
+      <div id="render-switcher" class="render-switcher"></div>
+    </div>
+  </aside>
+
+  <!-- Bottom Control Dock: Camera Views + Time-of-Day Moods + Material Finishes -->
+  <nav class="bottom-dock">
+    <div class="dock-row glass">
+      <span class="dock-group-label" data-zh="视角" data-en="View">视角</span>
+      <div id="camera-buttons" style="display:flex;gap:4px;"></div>
+      <div class="dock-sep"></div>
+      <span class="dock-group-label" data-zh="氛围" data-en="Mood">氛围</span>
+      <div id="mood-buttons" style="display:flex;gap:4px;"></div>
+    </div>
+    <div class="dock-row glass">
+      <span class="dock-group-label" data-zh="桥梁材质" data-en="Material">桥梁材质</span>
+      <div id="material-buttons" style="display:flex;gap:4px;"></div>
+    </div>
+  </nav>
+
+  <!-- Fullscreen Original PPT Renderings Modal / Lightbox -->
+  <div id="renders-modal" class="modal-backdrop hidden">
+    <div class="modal-topbar">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="color:var(--gold);font-weight:650;" data-zh="效果图图集" data-en="Rendering Gallery">效果图图集</span>
+        <span id="modal-slide-badge" style="font-size:0.76rem;color:var(--text-muted);"></span>
+      </div>
+      <button id="btn-close-modal" class="icon-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-stage">
+      <button id="modal-prev" class="nav-arrow" type="button" aria-label="Prev">‹</button>
+      <div class="modal-image-wrap">
+        <img id="modal-img" src="" alt="Bridge Rendering" />
+        <div class="modal-info">
+          <h3 id="modal-title"></h3>
+          <p id="modal-desc"></p>
+        </div>
+      </div>
+      <button id="modal-next" class="nav-arrow" type="button" aria-label="Next">›</button>
+    </div>
+    <div id="modal-thumbs" class="thumb-strip"></div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=6"></script>
+</body>
+</html>
