@@ -21,7 +21,7 @@ export const BRIDGE_SPECS = {
     { labelZh: "四分区流线断面", labelEn: "4-Zone Fast Current Deck", value: "1.6m 人行 + 2.5m×2 双向骑行 + 1.6m 人行" },
     { labelZh: "西侧日落观景挑台", labelEn: "West Sunset Viewing Prow", value: "展宽至 ~22 m 悬挑锐角 + 遮阳罩" },
     { labelZh: "东侧日出观景剧场", labelEn: "East Sunrise Amphitheater", value: "展宽至 ~24 m 6级柚木阶梯 + 星纹窗花" },
-    { labelZh: "中央日晷拱形观景框", labelEn: "Central Sundial Arch Height", value: "高 ~24.3 m（跨度 ~55 m · 21 根拉索）" },
+    { labelZh: "中央日晷拱形观景框", labelEn: "Central Sundial Arch Height", value: "高 ~24.3 m（跨度 ~55 m · 33 根拉索锚固于两侧护板）" },
     { labelZh: "覆土 DXBIKE 驿站与坡道", labelEn: "Earth-Sheltered DXBIKE & Ramp", value: "下沉圆形广场 + S形下行坡道 + 7层沙丘绿地" },
     { labelZh: "真实现场城市地标坐标", labelEn: "True Context Alignment", value: "哈利法塔 828m（北 2.74 km · 东 0.27 km）· 迪拜运河 (北1.4km)" },
     { labelZh: "拱与护板一体化", labelEn: "Integrated Arch & Parapet", value: "拱壳由两侧 1.1 m 白色实体护板连续生长而出，斜跨桥面 ~51 m，拱顶距路面 ~20 m" }
