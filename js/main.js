@@ -7,10 +7,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=13";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=13";
-import { BridgeUI } from "./ui.js?v=13";
-import { DubaiAmbientAudio } from "./audio.js?v=13";
+import { makePedestrian, makeCyclist } from "./people.js?v=15";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=15";
+import { BridgeUI } from "./ui.js?v=15";
+import { DubaiAmbientAudio } from "./audio.js?v=15";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -75,7 +75,8 @@ class SundialBridgeApp {
       heroRoad: [],
       streetLamps: [],
       pathLights: [],
-      cityLinks: []
+      cityLinks: [],
+      ledLines: []
     };
     this.originalMatProps = new Map();
 
@@ -406,14 +407,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=13")
+    fetch("./assets/models/bridge_paths.json?v=15")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=13",
+      "./assets/models/sundial_bridge.glb?v=15",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -523,6 +524,16 @@ class SundialBridgeApp {
         mat.roughnessMap = tex.timberRough;
         mat.needsUpdate = true;
         this.groups.timber.push(mat);
+      } else if (mName.includes("Mat_LED_StripCyan") || mName.includes("Mat_LED_StripGold")) {
+        // V11 linear light lines along the deck, steady (no pulse)
+        const cy = mName.includes("Cyan");
+        mat.color.set(cy ? 0xbff4ff : 0xffe0b0);
+        mat.emissive = new THREE.Color(cy ? 0x3fd6ff : 0xffa040);
+        mat.emissiveIntensity = 2.0;
+        mat.toneMapped = true;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        this.groups.ledLines.push(mat);
       } else if (mName.includes("Mat_LED_Cyan")) {
         mat.color.set(0x38e8ff);
         mat.emissive = new THREE.Color(0x24d4ff);
@@ -553,6 +564,9 @@ class SundialBridgeApp {
         mat.metalness = 0.14;
         mat.needsUpdate = true;
         obj.castShadow = false;
+        // own dim env map: the studio RoomEnvironment's light panels must not mirror on the asphalt
+        mat.envMap = this.envRT.texture;
+        mat.envMapIntensity = 0.12;
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Highway_Asphalt") || mName.includes("Mat_Local_Road")) {
         if (mName.includes("Mat_Highway_Asphalt")) {
@@ -563,6 +577,9 @@ class SundialBridgeApp {
           mat.needsUpdate = true;
         }
         obj.castShadow = false;
+        // own dim env map: the studio RoomEnvironment's light panels must not mirror on the asphalt
+        mat.envMap = this.envRT.texture;
+        mat.envMapIntensity = 0.12;
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Road_Mark_") || mName.includes("Mat_Concrete_Barrier")) {
         obj.castShadow = false;
@@ -869,6 +886,7 @@ class SundialBridgeApp {
     this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 2.2 : dusk ? 1.0 : 0.15));
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
+    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.0 : dusk ? 0.55 : 0.0));
     this.groups.shell.forEach((sm) => {
       if (!sm.emissive) return;
       sm.emissive.set(night ? 0x8fa9d6 : 0xffe2c2);
@@ -906,7 +924,7 @@ class SundialBridgeApp {
         this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
       } else {
-        this.groups.highway.forEach((m2) => (m2.roughness = 0.34));
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.5));
       }
       this.groups.canalWater.forEach((m2) => {
         m2.emissive.set(0x051833);
