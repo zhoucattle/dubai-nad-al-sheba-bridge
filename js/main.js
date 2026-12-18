@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=29";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=29";
-import { BridgeUI } from "./ui.js?v=29";
-import { buildTraffic } from "./vehicles.js?v=29";
-import { DubaiAmbientAudio } from "./audio.js?v=29";
+import { makePedestrian, makeCyclist } from "./people.js?v=31";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=31";
+import { BridgeUI } from "./ui.js?v=31";
+import { buildTraffic } from "./vehicles.js?v=31";
+import { DubaiAmbientAudio } from "./audio.js?v=31";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -261,7 +261,7 @@ class SundialBridgeApp {
     };
     addWash(-78, 14, 11, 0x00ccff, 220, 155);    // West Mashrabiya & Desert Cyan Wash
     addWash(-96, 60, 8, 0x00b4ff, 150, 125);     // West Ramp Cyan Spill
-    addWash(8, -2, 8.5, 0xff8814, 210, 135);     // Central-East E44 Molten Gold Reflection
+    addWash(8, -40, 2.0, 0xff8814, 150, 120);    // Central-East E44 Molten Gold Reflection
     addWash(78, -10, 13, 0xff9420, 195, 145);    // East Amphitheater Gold Wash
     addWash(94, -52, 9, 0xff8618, 145, 125);     // East Terraced Park Gold Spill
   }
@@ -275,7 +275,7 @@ class SundialBridgeApp {
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(w, h),
       MOOD_PRESETS.night.bloomStrength,
-      0.55,
+      0.32,
       MOOD_PRESETS.night.bloomThreshold
     );
     this.composer.addPass(this.bloomPass);
@@ -410,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=29")
+    fetch("./assets/models/bridge_paths.json?v=31")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=29",
+      "./assets/models/sundial_bridge.glb?v=31",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
