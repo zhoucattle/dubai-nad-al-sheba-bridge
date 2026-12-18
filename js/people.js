@@ -712,3 +712,15 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
     }
   };
 }
+
+
+// V18d · a parked bike (no rider), leaning slightly as if on its kickstand
+export function makeParkedBike(style = "city") {
+  const c = makeCyclist(0x222222, style);
+  const root = c.group;
+  const bike = root.children[0];
+  root.children.slice(1).forEach((ch) => root.remove(ch));
+  c.update(Math.random() * 6, 0);
+  bike.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 0.07;
+  return root;
+}

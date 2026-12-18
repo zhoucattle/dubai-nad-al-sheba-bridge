@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=31";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=31";
-import { BridgeUI } from "./ui.js?v=31";
-import { buildTraffic } from "./vehicles.js?v=31";
-import { DubaiAmbientAudio } from "./audio.js?v=31";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=32";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=32";
+import { BridgeUI } from "./ui.js?v=32";
+import { buildTraffic } from "./vehicles.js?v=32";
+import { DubaiAmbientAudio } from "./audio.js?v=32";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -410,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=31")
+    fetch("./assets/models/bridge_paths.json?v=32")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=31",
+      "./assets/models/sundial_bridge.glb?v=32",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -785,6 +785,56 @@ vec4 triSample(sampler2D t) {
         this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: wc, u: Math.random(), dir: i % 2 ? -1 : 1, speed: rnd(1.0, 1.45) / len, mps: 1.2, phase: Math.random() * 6 });
       }
     });
+
+    // 4. DXBIKE sunken court: people on the oval lawn + bikes parked along the curved glass facade
+    const COURT_Y = 0.17, LC = new THREE.Vector2(40, 82), LRX = 10.5, LRZ = 19.5;
+    const inLawn = () => {
+      const r = Math.sqrt(Math.random()) * 0.92, t = Math.random() * Math.PI * 2;
+      return new THREE.Vector3(LC.x + Math.cos(t) * LRX * r, COURT_Y, LC.y + Math.sin(t) * LRZ * r);
+    };
+    this.plazaAgents = [];
+    // a few standing / chatting groups
+    for (let g = 0; g < 6; g++) {
+      const c = inLawn(), n = 2 + Math.floor(Math.random() * 3);
+      for (let k = 0; k < n; k++) {
+        const ang = (k / n) * Math.PI * 2 + Math.random() * 0.4;
+        const m = makePerson(0.5);
+        m.position.set(c.x + Math.cos(ang) * 0.75, COURT_Y, c.z + Math.sin(ang) * 0.75);
+        m.lookAt(c.x, COURT_Y, c.z);
+        this.plazaAgents.push({ mesh: m, idle: Infinity, phase: Math.random() * 6 });
+      }
+    }
+    // strollers that wander between points on the lawn and pause
+    for (let i = 0; i < 16; i++) {
+      const m = makePerson(0.5);
+      m.position.copy(inLawn());
+      this.plazaAgents.push({ mesh: m, target: inLawn(), mps: rnd(0.7, 1.15), idle: rnd(0, 4), phase: Math.random() * 6 });
+    }
+    // parked bikes, nose to the glass, in short rows with rack hoops
+    const FACADE = [[49.9, 57.5], [53, 61.3], [55.2, 65.1], [56.7, 68.8], [57.7, 72.3], [58.5, 75.6], [58.9, 78.8], [59.2, 82], [59.2, 85.2], [59.1, 88.6], [58.7, 92.2], [58.2, 96.5], [57.5, 101.6], [56.1, 108.2]].map(([x, z]) => new THREE.Vector2(x, z));
+    const fc = new THREE.CatmullRomCurve3(FACADE.map((p) => new THREE.Vector3(p.x, 0, p.y)));
+    const rackM = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
+    const hoop = new THREE.TorusGeometry(0.38, 0.022, 6, 18, Math.PI);
+    for (const [u0, u1] of [[0.08, 0.2], [0.27, 0.42], [0.5, 0.62], [0.7, 0.86]]) {
+      for (let u = u0; u <= u1; u += 0.0135) {
+        const p = fc.getPointAt(u), tn = fc.getTangentAt(u);
+        const inward = new THREE.Vector3(LC.x - p.x, 0, LC.y - p.z).normalize();
+        const base = p.clone().addScaledVector(inward, 1.55);
+        base.y = COURT_Y;
+        if (Math.random() < 0.82) {
+          const b = makeParkedBike(Math.random() < 0.7 ? "city" : "road");
+          b.position.copy(base).addScaledVector(tn, rnd(-0.05, 0.05));
+          b.lookAt(p.x, COURT_Y, p.z);
+          this.scene.add(b);
+        }
+        const h = new THREE.Mesh(hoop, rackM);
+        h.position.copy(base).addScaledVector(inward, -0.35);
+        h.position.y = COURT_Y;
+        h.lookAt(h.position.x + inward.x, COURT_Y, h.position.z + inward.z);
+        h.rotateY(Math.PI / 2);
+        this.scene.add(h);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1078,6 +1128,28 @@ vec4 triSample(sampler2D t) {
         wk.mesh.lookAt(pt.x + tn.x, pt.y, pt.z + tn.z);
         wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
       }
+    }
+
+    // DXBIKE court strollers
+    for (const pa of this.plazaAgents || []) {
+      if (pa.idle > 0) {
+        if (pa.idle !== Infinity) pa.idle -= dt;
+        pa.mesh.userData.rig?.update(pa.phase, 0);
+        continue;
+      }
+      const d = new THREE.Vector3().subVectors(pa.target, pa.mesh.position);
+      d.y = 0;
+      const L = d.length();
+      if (L < 0.3) {
+        pa.idle = 2 + Math.random() * 7;
+        pa.target = new THREE.Vector3(40 + (Math.random() * 2 - 1) * 9.5, 0.17, 82 + (Math.random() * 2 - 1) * 17);
+        continue;
+      }
+      d.multiplyScalar(1 / L);
+      pa.mesh.position.addScaledVector(d, pa.mps * dt);
+      pa.mesh.lookAt(pa.mesh.position.x + d.x, pa.mesh.position.y, pa.mesh.position.z + d.z);
+      pa.phase += dt * pa.mps * 4.6;
+      pa.mesh.userData.rig?.update(pa.phase, pa.mps);
     }
 
     // Blue-Hour Breathing Night Pulse Glow
