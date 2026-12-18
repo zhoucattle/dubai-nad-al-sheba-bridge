@@ -7,10 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=18";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=18";
-import { BridgeUI } from "./ui.js?v=18";
-import { DubaiAmbientAudio } from "./audio.js?v=18";
+import { makePedestrian, makeCyclist } from "./people.js?v=22";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=22";
+import { BridgeUI } from "./ui.js?v=22";
+import { buildTraffic } from "./vehicles.js?v=22";
+import { DubaiAmbientAudio } from "./audio.js?v=22";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -409,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=18")
+    fetch("./assets/models/bridge_paths.json?v=22")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=18",
+      "./assets/models/sundial_bridge.glb?v=22",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -442,6 +443,29 @@ class SundialBridgeApp {
     );
   }
 
+  applyTriplanar(mat, scale) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.triScale = { value: scale };
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriNrm;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTriPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTriNrm = normalize(mat3(modelMatrix) * objectNormal);");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+uniform float triScale;
+varying vec3 vTriPos;
+varying vec3 vTriNrm;
+vec4 triSample(sampler2D t) {
+  vec3 w = pow(abs(normalize(vTriNrm)), vec3(4.0));
+  w /= (w.x + w.y + w.z);
+  return texture2D(t, vTriPos.zy * triScale) * w.x + texture2D(t, vTriPos.xz * triScale) * w.y + texture2D(t, vTriPos.xy * triScale) * w.z;
+}`)
+        .replace("#include <map_fragment>", "diffuseColor *= triSample(map);")
+        .replace("#include <alphamap_fragment>", "diffuseColor.a *= triSample(alphaMap).g;");
+    };
+    mat.customProgramCacheKey = () => "triplanar" + scale;
+    mat.needsUpdate = true;
+  }
+
   bindModelMaterials(root, tex) {
     root.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -465,6 +489,18 @@ class SundialBridgeApp {
         return;
       }
 
+      // V16 warm step lights under every seating-step nosing
+      if (mName.includes("Mat_LED_Step")) {
+        mat.color.set(0xffe2b8);
+        mat.emissive = new THREE.Color(0xffb46a);
+        mat.emissiveIntensity = 1.6;
+        mat.side = THREE.DoubleSide;
+        this.groups.pathLights.push(mat);
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        return;
+      }
+
       if (mName.includes("Mat_Shell_White") || mName.includes("Mat_OBJ_Arch")) {
         this.groups.shell.push(mat);
       } else if (mName.includes("Mat_Glass_Pavilion")) {
@@ -475,10 +511,12 @@ class SundialBridgeApp {
         mat.side = THREE.DoubleSide;
         mat.needsUpdate = true;
       } else if (mName.includes("Mat_Canopy_West")) {
+        // V16 mashrabiya on the curved aluminium end panels: world-space (triplanar) pattern, no UV seams
         mat.map = tex.mashColor;
         mat.alphaMap = tex.mashAlpha;
-        mat.normalMap = tex.mashNormal;
-        mat.normalScale = new THREE.Vector2(0.8, 0.8);
+        mat.metalness = 0.55;
+        mat.roughness = 0.38;
+        this.applyTriplanar(mat, 1 / 3.3);
         mat.alphaTest = 0.42;
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
@@ -487,10 +525,12 @@ class SundialBridgeApp {
         mat.needsUpdate = true;
         this.groups.canopyWest.push(mat);
       } else if (mName.includes("Mat_Canopy_East")) {
+        // V16 mashrabiya on the curved aluminium end panels: world-space (triplanar) pattern, no UV seams
         mat.map = tex.mashColor;
         mat.alphaMap = tex.mashAlpha;
-        mat.normalMap = tex.mashNormal;
-        mat.normalScale = new THREE.Vector2(0.8, 0.8);
+        mat.metalness = 0.55;
+        mat.roughness = 0.38;
+        this.applyTriplanar(mat, 1 / 3.3);
         mat.alphaTest = 0.42;
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
@@ -529,12 +569,13 @@ class SundialBridgeApp {
       } else if (/Mat_LED_Strip\d/.test(mName)) {
         // V12 linear light lines along the deck: cyan (west) -> white (arch) -> gold (east), steady
         const k = parseInt(mName.match(/Mat_LED_Strip(\d)/)[1], 10);
-        const f = (k + 0.5) / 7;
-        const cy = new THREE.Color(0x2fd2ff), wh = new THREE.Color(0xeef4ff), au = new THREE.Color(0xff9a32);
-        const c = f < 0.5 ? cy.clone().lerp(wh, f / 0.5) : wh.clone().lerp(au, (f - 0.5) / 0.5);
-        mat.color.copy(c).lerp(new THREE.Color(0xffffff), 0.5);
+        // V16b: like the renderings, the west half reads clearly cyan and the east half gold, white only at the arch
+        const LED_PAL = [0x12b8ff, 0x1fc8ff, 0x7fdcff, 0xeef4ff, 0xffc57a, 0xffa23c, 0xff8a1e];
+        const c = new THREE.Color(LED_PAL[k]);
+        mat.color.copy(c).multiplyScalar(0.6);
         mat.emissive = c;
         mat.emissiveIntensity = 2.6;
+        mat.side = THREE.DoubleSide;
         obj.castShadow = false;
         obj.receiveShadow = false;
         this.groups.ledLines.push(mat);
@@ -542,6 +583,7 @@ class SundialBridgeApp {
         mat.color.set(0x38e8ff);
         mat.emissive = new THREE.Color(0x24d4ff);
         mat.emissiveIntensity = 3.1;
+        obj.castShadow = false;
         this.groups.ledCyan.push(mat);
       } else if (mName.includes("Mat_LED_Gold")) {
         mat.color.set(0xffbe4d);
@@ -644,15 +686,10 @@ class SundialBridgeApp {
     this.paths = paths;
     const rnd = (a, b) => a + Math.random() * (b - a);
 
-    // 1. Highway traffic on all 22 satellite-verified E44 lanes
-    const bodyGeo = new THREE.BoxGeometry(1.82, 0.62, 4.5);
-    const cabinGeo = new THREE.BoxGeometry(1.58, 0.52, 2.3);
-    const busGeo = new THREE.BoxGeometry(2.5, 2.9, 11.5);
-    const lampGeo = new THREE.BoxGeometry(0.38, 0.14, 0.06);
-    const trailGeo = new THREE.BoxGeometry(0.16, 0.08, 7.0); // thin light streaks, not blocks
-    const paint = [0xf2f2f0, 0x111317, 0x9aa1aa, 0x2b3a52, 0x8f1d1d, 0xd9d6cf, 0x56606b, 0x1f4d3a];
-    const paintMats = paint.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.28, metalness: 0.55 }));
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1118, roughness: 0.08, metalness: 0.4 });
+    // 1. Highway traffic on all 22 satellite-verified E44 lanes (V16: car-shaped instanced vehicles)
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0c131b, roughness: 0.06, metalness: 0.6 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.6, metalness: 0.2 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9, metalness: 0.0 });
     const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 2.0 });
     const tailMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff2030, emissiveIntensity: 2.0 });
     this.carLampMats = [headMat, tailMat];
@@ -660,46 +697,30 @@ class SundialBridgeApp {
     const tailTrailMat = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
     this.trafficMeshes.push(headTrailMat, tailTrailMat);
 
+    const lanes = paths.highwayLanes || [];
+    const perLane = 16; // ~1 vehicle / 190 m per lane over the 3.1 km corridor
+    const total = lanes.length * perLane;
+    const want = { sedan: Math.round(total * 0.6), suv: Math.round(total * 0.25), van: Math.round(total * 0.09) };
+    want.bus = Math.max(0, total - want.sedan - want.suv - want.van);
+    this.fleets = buildTraffic(this.scene, want, { glass: glassMat, trim: trimMat, tire: tireMat, head: headMat, tail: tailMat, tailTrail: tailTrailMat, headTrail: headTrailMat });
+    const pool = [];
+    Object.entries(want).forEach(([k, n]) => { for (let i = 0; i < n; i++) pool.push(k); });
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+
     this.highwayLanes = [];
-    (paths.highwayLanes || []).forEach((lane, li) => {
+    let q = 0;
+    lanes.forEach((lane) => {
       // V9: each lane is a polyline that follows the real curved E44 alignment
       const path = makeLanePath(lane.pts);
       const laneSpeed = rnd(22, 31);
       this.highwayLanes.push({ path, northbound: lane.isNorthbound, speed: laneSpeed });
-      const count = 16; // ~1 car / 190 m per lane over the 3.1 km corridor
-      for (let i = 0; i < count; i++) {
-        const grp = new THREE.Group();
-        const isBus = Math.random() < 0.07 && li % 3 === 0;
-        if (isBus) {
-          const bus = new THREE.Mesh(busGeo, paintMats[Math.random() < 0.5 ? 0 : 5]);
-          bus.position.y = 1.65;
-          grp.add(bus);
-        } else {
-          const body = new THREE.Mesh(bodyGeo, paintMats[Math.floor(Math.random() * paintMats.length)]);
-          body.position.y = 0.62;
-          const cabin = new THREE.Mesh(cabinGeo, glassMat);
-          cabin.position.set(0, 1.18, -0.25);
-          grp.add(body, cabin);
-        }
-        const len = isBus ? 5.8 : 2.27;
-        // paired lamps merged into single wide meshes (keeps draw calls low on the 3 km corridor)
-        const h = new THREE.Mesh(lampGeo, headMat);
-        h.scale.x = 4.3;
-        h.position.set(0, 0.7, len);
-        const t = new THREE.Mesh(lampGeo, tailMat);
-        t.scale.x = 4.3;
-        t.position.set(0, 0.78, -len);
-        const tr = new THREE.Mesh(trailGeo, tailTrailMat);
-        tr.scale.x = 4.6;
-        tr.position.set(0, 0.7, -len - 4.6);
-        grp.add(h, t, tr);
-        const hTrail = new THREE.Mesh(trailGeo, headTrailMat);
-        hTrail.scale.set(2.4, 0.6, 0.6);
-        hTrail.position.set(0, 0.5, len + 3.0);
-        grp.add(hTrail);
-        this.scene.add(grp);
-        const s0 = ((i + rnd(0.05, 0.6)) / count) * path.len;
-        this.trafficAgents.push({ mesh: grp, path, s: s0, speed: laneSpeed * rnd(0.96, 1.04) });
+      for (let i = 0; i < perLane; i++) {
+        const kind = pool[q++] || "sedan";
+        const fleet = this.fleets[kind];
+        const idx = fleet.used++;
+        const s0 = ((i + rnd(0.05, 0.6)) / perLane) * path.len;
+        const sp = kind === "bus" ? Math.min(laneSpeed, 24) : laneSpeed;
+        this.trafficAgents.push({ fleet, idx, path, s: s0, speed: sp * rnd(0.96, 1.04), pos: new THREE.Vector3() });
       }
     });
 
@@ -890,11 +911,15 @@ class SundialBridgeApp {
     this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 2.2 : dusk ? 1.0 : 0.15));
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
-    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.6 : dusk ? 0.7 : 0.0));
+    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.8 : dusk ? 1.3 : 0.0));
     this.groups.shell.forEach((sm) => {
       if (!sm.emissive) return;
       sm.emissive.set(night ? 0x8fa9d6 : 0xffe2c2);
-      sm.emissiveIntensity = night ? 0.11 : dusk ? 0.035 : 0.0;
+      sm.emissiveIntensity = night ? 0.0 : dusk ? 0.035 : 0.0;
+      // V16b: at night the white shell steps back so the cyan / gold light lines read, as in the renderings
+      if (!sm.userData.dayColor) sm.userData.dayColor = sm.color.clone();
+      if (moodId !== "maquette") sm.color.copy(night ? new THREE.Color(0x8d929c) : sm.userData.dayColor);
+      sm.envMapIntensity = night ? 0.3 : 0.45;
     });
 
     if (moodId === "maquette") {
@@ -1002,12 +1027,19 @@ class SundialBridgeApp {
     }
 
     // Highway traffic
+    const _m4 = this._m4 || (this._m4 = new THREE.Matrix4());
+    const _q = this._q || (this._q = new THREE.Quaternion());
+    const _yAxis = this._yAxis || (this._yAxis = new THREE.Vector3(0, 1, 0));
+    const _one = this._one || (this._one = new THREE.Vector3(1, 1, 1));
     for (const car of this.trafficAgents) {
       car.s += car.speed * dt;
       if (car.s > car.path.len) car.s -= car.path.len;
-      samplePath(car.path, car.s, car.mesh.position, _tmpDir);
-      car.mesh.rotation.y = Math.atan2(_tmpDir.x, _tmpDir.z);
+      samplePath(car.path, car.s, car.pos, _tmpDir);
+      _q.setFromAxisAngle(_yAxis, Math.atan2(_tmpDir.x, _tmpDir.z));
+      _m4.compose(car.pos, _q, _one);
+      for (const part of car.fleet.parts) part.setMatrixAt(car.idx, _m4);
     }
+    if (this.fleets) Object.values(this.fleets).forEach((f) => f.parts.forEach((p) => (p.instanceMatrix.needsUpdate = true)));
 
     // Cyclists: constant metres-per-second along each curve, pedalling legs
     for (const cyc of this.cyclistAgents) {
