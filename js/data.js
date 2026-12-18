@@ -340,7 +340,7 @@ export const CAMERA_PRESETS = [
   { id: "highway", labelZh: "高速仰视", labelEn: "E44 Vista", pos: rotLocal(-30, -150, 6.5), target: ARCH_PIVOT },
   { id: "mashrabiya", labelZh: "窗花特写", labelEn: "Mashrabiya", pos: frameFrom(rotLocal(-42, 12, 10.5), 34, 9), target: ARCH_PIVOT },
   { id: "east_plaza", labelZh: "东侧看台", labelEn: "East Plaza", pos: frameFrom(rotLocal(76, -8, 9.5), 42, 12), target: ARCH_PIVOT },
-  { id: "dxbike", labelZh: "DXBIKE驿站", labelEn: "DXBIKE Hub", pos: frameFrom(rotLocal(84, -22, 6.5), 30, 8), target: ARCH_PIVOT }
+  { id: "dxbike", labelZh: "DXBIKE驿站", labelEn: "DXBIKE Hub", pos: [-14, 32, 88], target: [50, 3, 74] }
 ];
 
 export const MOOD_PRESETS = {
