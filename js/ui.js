@@ -6,8 +6,8 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=17";
-import { ICONS } from "./icons.js?v=17";
+} from "./data.js?v=18";
+import { ICONS } from "./icons.js?v=18";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -17,7 +17,7 @@ function rotLocal(lx, ly, lz) {
 
 const DIM_CALLOUTS = [
   { pos: rotLocal(0, 0, 12.2), htmlZh: "主跨 <strong>208m</strong> · 改造宽 <strong>10.0m</strong>（现状 6.0m）", htmlEn: "Main Span <strong>208m</strong> · Width <strong>10.0m</strong> (Existing 6.0m)" },
-  { pos: rotLocal(-12, 2, 22.0), htmlZh: "日晷拱顶高 <strong>~20m</strong>（跨 50m · 33根拉索·锚于两侧护板）", htmlEn: "Sundial Arch <strong>~20m</strong> (Span 50m · 33 Cables on Parapets)" },
+  { pos: rotLocal(-12, 2, 22.0), htmlZh: "日晷拱顶高 <strong>~20m</strong>（跨 31m · 23根拉索·锚于两侧护板）", htmlEn: "Sundial Arch <strong>~20m</strong> (Span 31m · 23 Cables on Parapets)" },
   { pos: rotLocal(78, -10, 14.0), htmlZh: "东侧看台展宽 <strong>~25m</strong>", htmlEn: "East Plaza <strong>~25m</strong> Wide" },
   { pos: rotLocal(-78, 12, 13.5), htmlZh: "西侧日落角展宽 <strong>~24m</strong>", htmlEn: "West Prow <strong>~24m</strong> Wide" },
   { pos: rotLocal(65, -120, 6.5), htmlZh: "Z形总长 <strong>~612m</strong>", htmlEn: "Total Length <strong>~612m</strong>" },

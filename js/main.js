@@ -7,10 +7,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=17";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=17";
-import { BridgeUI } from "./ui.js?v=17";
-import { DubaiAmbientAudio } from "./audio.js?v=17";
+import { makePedestrian, makeCyclist } from "./people.js?v=18";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=18";
+import { BridgeUI } from "./ui.js?v=18";
+import { DubaiAmbientAudio } from "./audio.js?v=18";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -103,6 +103,8 @@ class SundialBridgeApp {
     const btnBgm = document.getElementById("btn-bgm");
     const toast = document.getElementById("bgm-toast");
 
+    // ?mute keeps the page silent (review / testing); the music button still works
+    if (new URLSearchParams(location.search).has("mute")) return;
     // Attempt immediate autoplay if browser permits; otherwise arm seamless first-gesture unlock
     this.audio.start().then((started) => {
       if (started) {
@@ -407,14 +409,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=17")
+    fetch("./assets/models/bridge_paths.json?v=18")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=17",
+      "./assets/models/sundial_bridge.glb?v=18",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;

@@ -21,7 +21,7 @@ export const BRIDGE_SPECS = {
     { labelZh: "四分区流线断面", labelEn: "4-Zone Fast Current Deck", value: "1.6m 人行 + 2.5m×2 双向骑行 + 1.6m 人行" },
     { labelZh: "西侧日落观景挑台", labelEn: "West Sunset Viewing Prow", value: "展宽至 ~22 m 悬挑锐角 + 遮阳罩" },
     { labelZh: "东侧日出观景剧场", labelEn: "East Sunrise Amphitheater", value: "展宽至 ~24 m 6级柚木阶梯 + 星纹窗花" },
-    { labelZh: "中央日晷拱形观景框", labelEn: "Central Sundial Arch Height", value: "高 ~24.3 m（跨度 ~55 m · 33 根拉索锚固于两侧护板）" },
+    { labelZh: "中央日晷拱形观景框", labelEn: "Central Sundial Arch Height", value: "高 ~20.6 m（跨度 ~31 m · 23 根拉索锚固于两侧护板）" },
     { labelZh: "覆土 DXBIKE 驿站与坡道", labelEn: "Earth-Sheltered DXBIKE & Ramp", value: "下沉圆形广场 + S形下行坡道 + 7层沙丘绿地" },
     { labelZh: "真实现场城市地标坐标", labelEn: "True Context Alignment", value: "哈利法塔 828m（北 2.74 km · 东 0.27 km）· 迪拜运河 (北1.4km)" },
     { labelZh: "拱与护板一体化", labelEn: "Integrated Arch & Parapet", value: "拱壳由两侧 1.1 m 白色实体护板连续生长而出，斜跨桥面 ~51 m，拱顶距路面 ~20 m" },
@@ -182,8 +182,8 @@ export const RENDERS = [
     file: "./assets/renders/v6_08_under_arch_cables.jpg", thumb: "./assets/renders/thumbs/v6_08_under_arch_cables.jpg",
     slide: "Blender Cycles · V10",
     titleZh: "Blender 渲染 · 拱下步行视角（拉索锚于两侧护板）", titleEn: "Blender Render · Under the Arch (Cables on Both Parapets)",
-    descZh: "33 根拉索全部锚固在两侧护板顶部，桥面人行与骑行通道完全无遮挡。",
-    descEn: "All 33 cables land on the tops of both parapets, keeping the walking and cycling lanes completely clear."
+    descZh: "23 根拉索全部锚固在两侧护板顶部，桥面人行与骑行通道完全无遮挡。",
+    descEn: "All 23 cables land on the tops of both parapets, keeping the walking and cycling lanes completely clear."
   },
   {
     id: "ppt_site_aerial", group: "site",
@@ -259,7 +259,7 @@ export const HOTSPOTS = [
     tagZh: "02 VIEWING FRAME",
     titleZh: "中央日晷拱框 · ~20m 跨河波浪拱门",
     titleEn: "Sundial Arch · ~20m Viewing Frame",
-    descZh: "跨度约50米、顶点高~20米的流体抛物线波浪拱门与33根锚固于两侧护板的细拉索构成“城市日晷”，在E44高速上框出日出日落与城市地标。",
+    descZh: "跨度约31米、顶点高~20.6米的流体抛物线波浪拱门与23根锚固于两侧护板的细拉索构成“城市日晷”，在E44高速上框出日出日落与城市地标。",
     descEn: "50 m span sculpted wave-arch rising ~20 m above grade with 23 tension hangers—framing sunrise, sunset, and Dubai skyline.",
     renderIds: ["sunset_vista", "sunrise_vista"]
   },
@@ -319,7 +319,7 @@ export const HOTSPOTS = [
 
 // Orbit pivot = centre of the sundial arch (three.js coords: x, y-up, z = -north).
 // Every orbit view (manual drag and auto-rotate) revolves around this point.
-export const ARCH_PIVOT = [-8.9, 13.0, -9.35];
+export const ARCH_PIVOT = [-12.8, 14.0, -10.4];
 
 // Camera placed on the ray pivot -> subject, beyond the subject, so a detail
 // sits in the foreground while the view still orbits around the arch.
@@ -369,7 +369,7 @@ export const MOOD_PRESETS = {
     trafficGlow: 1.0,
     cityWinGlow: 1.25,
     canalGlow: 2.8,
-    pointWash: 1.0
+    pointWash: 0.6
   },
   sunset: {
     id: "sunset",
