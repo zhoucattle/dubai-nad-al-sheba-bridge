@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=22";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=22";
-import { BridgeUI } from "./ui.js?v=22";
-import { buildTraffic } from "./vehicles.js?v=22";
-import { DubaiAmbientAudio } from "./audio.js?v=22";
+import { makePedestrian, makeCyclist } from "./people.js?v=23";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=23";
+import { BridgeUI } from "./ui.js?v=23";
+import { buildTraffic } from "./vehicles.js?v=23";
+import { DubaiAmbientAudio } from "./audio.js?v=23";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -410,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=22")
+    fetch("./assets/models/bridge_paths.json?v=23")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=22",
+      "./assets/models/sundial_bridge.glb?v=23",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -775,7 +775,7 @@ vec4 triSample(sampler2D t) {
       const tc = buildCurve(link.track);
       const wc = buildCurve(link.walk);
       for (let i = 0; i < 4; i++) {
-        const rig = makeCyclist(0xffffff);
+        const rig = makeCyclist(0xffffff, Math.random() < 0.6 ? "city" : "road");
         this.scene.add(rig.group);
         // two-way track: alternate directions, keep to the right-hand half
         this.cyclistAgents.push({ mesh: rig.group, rig, curve: tc, u: Math.random(), mps: rnd(4.5, 7.5) * (i % 2 ? -1 : 1), lane: i % 2 ? -0.75 : 0.75, phase: Math.random() * 6 });
