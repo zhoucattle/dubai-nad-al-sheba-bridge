@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=24";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=24";
-import { BridgeUI } from "./ui.js?v=24";
-import { buildTraffic } from "./vehicles.js?v=24";
-import { DubaiAmbientAudio } from "./audio.js?v=24";
+import { makePedestrian, makeCyclist } from "./people.js?v=25";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=25";
+import { BridgeUI } from "./ui.js?v=25";
+import { buildTraffic } from "./vehicles.js?v=25";
+import { DubaiAmbientAudio } from "./audio.js?v=25";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -410,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=24")
+    fetch("./assets/models/bridge_paths.json?v=25")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=24",
+      "./assets/models/sundial_bridge.glb?v=25",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -742,8 +742,8 @@ vec4 triSample(sampler2D t) {
     });
 
     // 3. Pedestrians on the main-span sidewalk + strollers on the DXBIKE ramp
-    const makePerson = () => {
-      const rig = makePedestrian();
+    const makePerson = (arab = 0.3) => {
+      const rig = makePedestrian({ arab });
       this.scene.add(rig.group);
       rig.group.userData.rig = rig;
       return rig.group;
@@ -753,11 +753,11 @@ vec4 triSample(sampler2D t) {
       const o = new THREE.Vector3(...df.origin);
       const ax = new THREE.Vector3(...df.axis).normalize();
       const lat = new THREE.Vector3(...df.lateral).normalize();
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 18; i++) {
         const side = i % 2 === 0 ? df.nLeft + 0.75 : df.nLeft + 1.45;
         const dir = i % 3 === 0 ? -1 : 1;
         this.walkerAgents.push({
-          mesh: makePerson(), kind: "deck", o, ax, lat, n: side + rnd(-0.15, 0.15), y: df.deckY,
+          mesh: makePerson(0.75), kind: "deck", o, ax, lat, n: side + rnd(-0.15, 0.15), y: df.deckY,
           t: rnd(-40, 3), tMin: -41, tMax: 3.5, dir, mps: rnd(0.9, 1.4), phase: Math.random() * 6
         });
       }

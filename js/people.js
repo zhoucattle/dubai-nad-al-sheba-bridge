@@ -102,6 +102,25 @@ function torsoGeo(h, chest, waist, bust = 0) {
 // ---------------------------------------------------------------------------
 // Head: skin parts (skull, jaw, nose, ears, neck base) baked into one mesh, + eyes / brows / hair
 // ---------------------------------------------------------------------------
+// red-and-white checked shemagh cloth, drawn once
+let SHEMAGH = null;
+function shemaghMat() {
+  if (SHEMAGH) return SHEMAGH;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = "#f4f1ea";
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "#b3202a";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2 === 0) g.fillRect(x * 8 + 1, y * 8 + 1, 6, 6);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 3);
+  t.colorSpace = THREE.SRGBColorSpace;
+  SHEMAGH = new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, side: THREE.DoubleSide });
+  return SHEMAGH;
+}
+
 function headGroup(skinM, hairM, style, opts = {}) {
   const head = new THREE.Group();
   const skin = [
@@ -137,25 +156,36 @@ function headGroup(skinM, hairM, style, opts = {}) {
     ];
     head.add(new THREE.Mesh(mergeGeometries(sg), M(0x050608, 0.08, 0.7)));
   }
-  if (style === "ghutra") {
-    const white = M(0xf7f6f2, 0.92);
+  if (style === "ghutra" || style === "shemagh") {
+    // ghutra (white) or shemagh (red check): crown, a drape over the neck and back, and two front flaps
+    const clothM = style === "shemagh" ? shemaghMat() : M(0xf7f6f2, 0.92);
+    clothM.side = THREE.DoubleSide;
     const cloth = [
       bake(new THREE.SphereGeometry(0.12, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), [0, 0.125, 0]),
-      bake(new THREE.CylinderGeometry(0.117, 0.165, 0.26, 18, 1, true, Math.PI * 0.28, Math.PI * 1.44), [0, 0.02, -0.012])
+      bake(new THREE.CylinderGeometry(0.117, 0.175, 0.3, 18, 1, true, Math.PI * 0.3, Math.PI * 1.4), [0, 0.0, -0.014]),
+      bake(new THREE.BoxGeometry(0.075, 0.3, 0.012), [0.1, -0.05, 0.06], [0.15, 0.5, -0.12]),
+      bake(new THREE.BoxGeometry(0.075, 0.26, 0.012), [-0.1, -0.03, 0.06], [0.1, -0.5, 0.12])
     ];
-    head.add(new THREE.Mesh(mergeGeometries(cloth), white));
-    white.side = THREE.DoubleSide;
+    head.add(new THREE.Mesh(mergeGeometries(cloth), clothM));
     const agal = [bake(new THREE.TorusGeometry(0.1, 0.011, 6, 24), [0, 0.19, -0.004], [Math.PI / 2, 0, 0]),
                   bake(new THREE.TorusGeometry(0.1, 0.011, 6, 24), [0, 0.168, -0.004], [Math.PI / 2, 0, 0])];
     head.add(new THREE.Mesh(mergeGeometries(agal), M(0x111111, 0.6)));
+  } else if (style === "kumma") {
+    // embroidered Omani-style kumma / taqiyah cap
+    head.add(new THREE.Mesh(mergeGeometries([bake(new THREE.CylinderGeometry(0.098, 0.106, 0.075, 20, 1), [0, 0.19, -0.006], [-0.12, 0, 0]),
+      bake(new THREE.SphereGeometry(0.1, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.25), [0, 0.2, -0.008], [-0.12, 0, 0], [1, 0.5, 1])]), M(0xf2efe6, 0.85)));
+    head.add(new THREE.Mesh(bake(new THREE.TorusGeometry(0.104, 0.006, 4, 24), [0, 0.178, -0.004], [Math.PI / 2 - 0.12, 0, 0]), M(pick([0x8a2a2a, 0x2a4a7a, 0xc9a24a]), 0.7)));
+    const parts = [bake(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.47), [0, 0.12, -0.004], [-0.22, 0, 0])];
+    head.add(new THREE.Mesh(mergeGeometries(parts), hairM));
   } else if (style === "shayla") {
-    const black = M(0x131313, 0.85);
+    const black = M(opts.shaylaCol || 0x131313, 0.85);
     black.side = THREE.DoubleSide;
     const sc = [
       bake(new THREE.SphereGeometry(0.123, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.7), [0, 0.115, -0.004], [0, 0, 0], [0.96, 1.08, 1.04]),
       bake(new THREE.CylinderGeometry(0.1, 0.15, 0.18, 16, 1, true, Math.PI * 0.3, Math.PI * 1.4), [0, -0.02, -0.006])
     ];
     head.add(new THREE.Mesh(mergeGeometries(sc), black));
+    if (opts.niqab) head.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.082, 14, 10, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58), [0, 0.105, 0.03], [0, 0, 0], [1.05, 1.0, 1.2]), M(0x101010, 0.85)));
   } else if (style === "long" || style === "bun" || style === "short") {
     const parts = [bake(new THREE.SphereGeometry(0.112, 16, 12, 0, Math.PI * 2, 0, Math.PI * (style === "short" ? 0.47 : 0.6)), [0, 0.122, -0.004], [style === "short" ? -0.22 : -0.08, 0, 0])];
     if (style === "long") parts.push(bake(new THREE.CapsuleGeometry(0.075, 0.16, 4, 12), [0, 0.06, -0.07], [0.12, 0, 0], [1.05, 1, 0.55]));
@@ -190,16 +220,17 @@ function handGeo(s) {
 // ---------------------------------------------------------------------------
 // Pedestrian
 // ---------------------------------------------------------------------------
-export function makePedestrian() {
+export function makePedestrian(opts = {}) {
   const H = rnd(1.6, 1.88);
   const s = H / 1.75;
   const skinM = M(pick(SKIN), 0.62);
   const hairM = M(pick(HAIR), 0.55);
+  const arab = opts.arab ?? 0.3; // share of people in traditional Emirati / Gulf dress
   const r = Math.random();
-  const kind = r < 0.15 ? "kandura" : r < 0.25 ? "abaya" : r < 0.6 ? "casual" : r < 0.8 ? "business" : "sport";
+  const kind = r < arab * 0.55 ? "kandura" : r < arab ? "abaya" : r < arab + (1 - arab) * 0.5 ? "casual" : r < arab + (1 - arab) * 0.78 ? "business" : "sport";
   const female = kind === "abaya" || (kind !== "kandura" && Math.random() < 0.45);
   const robed = kind === "kandura" || kind === "abaya";
-  const topCol = kind === "kandura" ? 0xf4f3ef : kind === "abaya" ? 0x121212 : kind === "business" ? pick([0xf3f1ec, 0xd9e1ea, 0x2a3240, 0x8b98a8]) : pick(TOPS);
+  const topCol = kind === "kandura" ? (Math.random() < 0.8 ? 0xf4f3ef : pick([0xd9cfbd, 0xb9b2a6, 0xc8d3dc, 0x8b8f93])) : kind === "abaya" ? 0x121212 : kind === "business" ? pick([0xf3f1ec, 0xd9e1ea, 0x2a3240, 0x8b98a8]) : pick(TOPS);
   const topM = M(topCol, 0.82);
   const botM = M(kind === "business" ? pick([0x23272e, 0x3a3f47, 0x1b1d22]) : kind === "sport" ? 0x1c1d21 : pick(BOTTOMS), 0.82);
   const shoeM = kind === "kandura" ? M(0x6b4a2e, 0.6) : kind === "abaya" ? M(0x151515, 0.5) : M(kind === "sport" ? pick([0xf2f2f2, 0x3a7bd5, 0xe24b3a]) : pick([0x1a1a1a, 0x4b3524, 0xe9e5dc]), 0.5);
@@ -244,8 +275,14 @@ export function makePedestrian() {
     torso.add(new THREE.Mesh(capsuleSeg(0.18 * s, 0.008 * s).translate(0, 0.57 * s, 0.095 * s), topM));
   }
 
-  const style = kind === "kandura" ? "ghutra" : kind === "abaya" ? "shayla" : female ? pick(["long", "bun", "long"]) : "short";
-  const head = headGroup(skinM, hairM, style, { beard: kind === "kandura" && Math.random() < 0.7, sunglasses: Math.random() < 0.28 });
+  const hr = Math.random();
+  const style = kind === "kandura" ? (hr < 0.62 ? "ghutra" : hr < 0.85 ? "shemagh" : "kumma") : kind === "abaya" ? "shayla" : female ? pick(["long", "bun", "long"]) : "short";
+  const head = headGroup(skinM, hairM, style, {
+    beard: kind === "kandura" && Math.random() < 0.7,
+    sunglasses: kind !== "abaya" && Math.random() < 0.28,
+    niqab: kind === "abaya" && Math.random() < 0.3,
+    shaylaCol: kind === "abaya" && Math.random() < 0.2 ? pick([0x1f2a44, 0x4a1e26, 0x3a3a3a]) : 0x131313
+  });
   head.scale.setScalar(s);
   head.position.y = 0.6 * s;
   torso.add(head);
@@ -320,6 +357,31 @@ export function makePedestrian() {
     robe.position.y = -(hipY + 0.08 * s) / 2 + 0.33 * s;
     robe.scale.z = 0.8;
     body.add(robe);
+    if (kind === "abaya" && Math.random() < 0.6) {
+      // embroidered trim down the front and round the hem
+      const tc = pick([0xc9a24a, 0xb8bcc2, 0x8a6a3e]);
+      const tr = [bake(new THREE.BoxGeometry(0.035 * s, hipY + 0.5 * s, 0.006 * s), [0, -(hipY + 0.08 * s) / 2 + 0.55 * s, 0.205 * s], [-0.05, 0, 0]),
+                  bake(new THREE.TorusGeometry(0.277 * s, 0.01 * s, 4, 28), [0, -hipY + 0.06 * s, 0], [Math.PI / 2, 0, 0], [1, 0.8, 1])];
+      body.add(new THREE.Mesh(mergeGeometries(tr), M(tc, 0.4, 0.6)));
+    }
+    if (kind === "kandura" && style !== "kumma" && Math.random() < 0.35) {
+      // bisht: the open ceremonial cloak with gold trim along the opening
+      const bc = pick([0x1a1714, 0x4a3524, 0x8a7356, 0xd9cdb4, 0x2a2420]);
+      const L = 1.08 * s;
+      const cloak = new THREE.CylinderGeometry(0.205 * s, 0.33 * s, L, 22, 1, true, 0.42, Math.PI * 2 - 0.84);
+      const bm = M(bc, 0.88);
+      bm.side = THREE.DoubleSide;
+      const cl = new THREE.Mesh(bake(cloak, [0, 0.5 * s - L / 2, -0.005 * s], [0, 0, 0], [1, 1, 0.82]), bm);
+      torso.add(cl);
+      const edge = (th) => [Math.sin(th), Math.cos(th)];
+      const [ex, ez] = edge(0.42), [fx, fz] = edge(Math.PI * 2 - 0.42);
+      const gold = [
+        tube([ex * 0.205 * s, 0.5 * s, ez * 0.205 * s * 0.82], [ex * 0.33 * s, 0.5 * s - L, ez * 0.33 * s * 0.82], 0.011 * s),
+        tube([fx * 0.205 * s, 0.5 * s, fz * 0.205 * s * 0.82], [fx * 0.33 * s, 0.5 * s - L, fz * 0.33 * s * 0.82], 0.011 * s),
+        bake(new THREE.TorusGeometry(0.2 * s, 0.012 * s, 4, 24, Math.PI * 2 - 0.84), [0, 0.5 * s, -0.005 * s], [Math.PI / 2, 0, Math.PI / 2 + 0.42], [1, 0.82, 1])
+      ];
+      torso.add(new THREE.Mesh(mergeGeometries(gold), M(0xd2a64a, 0.35, 0.8)));
+    }
   }
   if (Math.random() < 0.32) {
     const bagCol = pick([0x2b2b2b, 0x6b4a2e, 0x3d4a5c, 0xb89b72]);
