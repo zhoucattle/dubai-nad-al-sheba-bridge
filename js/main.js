@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=33";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=33";
-import { BridgeUI } from "./ui.js?v=33";
-import { buildTraffic } from "./vehicles.js?v=33";
-import { DubaiAmbientAudio } from "./audio.js?v=33";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=34";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=34";
+import { BridgeUI } from "./ui.js?v=34";
+import { buildTraffic } from "./vehicles.js?v=34";
+import { DubaiAmbientAudio } from "./audio.js?v=34";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -259,11 +259,34 @@ class SundialBridgeApp {
       this.scene.add(pt);
       this.washLights.push({ light: pt, base: baseIntensity });
     };
-    addWash(-78, 14, 11, 0x00ccff, 220, 155);    // West Mashrabiya & Desert Cyan Wash
-    addWash(-96, 60, 8, 0x00b4ff, 150, 125);     // West Ramp Cyan Spill
-    addWash(8, -40, 2.0, 0xff8814, 150, 120);    // Central-East E44 Molten Gold Reflection
     addWash(78, -10, 13, 0xff9420, 195, 145);    // East Amphitheater Gold Wash
     addWash(94, -52, 9, 0xff8618, 145, 125);     // East Terraced Park Gold Spill
+    // V19: coloured spill from under the main span onto the E44, cyan west of the arch, amber east
+    // V19: coloured light spilling onto the ground is drawn as soft additive pools (point lights
+    // made hard specular hot spots on the glossy asphalt)
+    const poolTex = (() => {
+      const c = document.createElement("canvas"); c.width = c.height = 128;
+      const g = c.getContext("2d"); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,0.55)");
+      gr.addColorStop(0.7, "rgba(255,255,255,0.15)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    this.lightPools = [];
+    const addPool = (lx, ly, y, w, h, color, op) => {
+      const m = new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: false });
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      p.rotation.x = -Math.PI / 2;
+      p.rotation.z = -(41 * Math.PI) / 180;
+      p.position.copy(rotLocalVec(lx, ly, y));
+      p.renderOrder = 2;
+      this.scene.add(p);
+      this.lightPools.push({ mat: m, base: op });
+    };
+    addPool(-84, 10, -0.1, 80, 50, 0x0a7dff, 0.55);   // under the west prow
+    addPool(-32, -2, -0.15, 50, 34, 0x0a86ff, 0.6);  // under the west half of the span
+    addPool(2, 2, -0.15, 56, 34, 0xff7a12, 0.6);     // under the east half of the span
+    addPool(62, -6, 0.3, 70, 40, 0xff7a12, 0.25);     // east wing over the park edge
   }
 
   initPostProcessing() {
@@ -410,14 +433,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=33")
+    fetch("./assets/models/bridge_paths.json?v=34")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=33",
+      "./assets/models/sundial_bridge.glb?v=34",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -466,6 +489,56 @@ vec4 triSample(sampler2D t) {
     mat.needsUpdate = true;
   }
 
+  // V19 · night side-lighting like the renderings: everything west of the arch reads cyan,
+  // everything east reads amber, with a short cool-white band at the arch.
+  // mode "add": shell/deck surfaces get a coloured glow added; mode "tint": emissive is recoloured.
+  applySideGlow(mat, mode, k = 1.0) {
+    if (!this.sideGlowU) {
+      this.sideGlowU = {
+        uSideK: { value: 0.0 },
+        uSideCyan: { value: new THREE.Color(0x0078ff) },
+        uSideAmber: { value: new THREE.Color(0xff6a08) },
+        uSideWhite: { value: new THREE.Color(0xcfe6ff) },
+        uSideArch: { value: -16.0 },
+        uSideMix: { value: 1.0 }
+      };
+    }
+    if (mat.userData.sideGlow) return;
+    mat.userData.sideGlow = mode;
+    const U = this.sideGlowU;
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      Object.assign(sh.uniforms, U);
+      if (!sh.vertexShader.includes("vSideW")) {
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vSideW;")
+          .replace("#include <fog_vertex>", "#include <fog_vertex>\nvSideW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      }
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec3 vSideW;
+uniform float uSideK; uniform vec3 uSideCyan; uniform vec3 uSideAmber; uniform vec3 uSideWhite; uniform float uSideArch; uniform float uSideMix;
+vec3 sideColor() {
+  float lx = vSideW.x * ${C41.toFixed(5)} + vSideW.z * ${S41.toFixed(5)};
+  vec3 c = mix(uSideCyan, uSideAmber, smoothstep(uSideArch - 7.0, uSideArch + 7.0, lx));
+  float w = 1.0 - smoothstep(3.0, 10.0, abs(lx - uSideArch));
+  return mix(c, uSideWhite, w * 0.85);
+}
+float sideReach() {
+  float lx = vSideW.x * ${C41.toFixed(5)} + vSideW.z * ${S41.toFixed(5)};
+  float ly = vSideW.x * ${S41.toFixed(5)} - vSideW.z * ${C41.toFixed(5)};
+  return (1.0 - smoothstep(115.0, 145.0, abs(lx - uSideArch))) * (1.0 - smoothstep(70.0, 110.0, abs(ly)));
+}`)
+        .replace("#include <emissivemap_fragment>", mode === "tint"
+          ? "#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance * sideColor() * 1.6, uSideMix);"
+          : `#include <emissivemap_fragment>\ntotalEmissiveRadiance += sideColor() * uSideK * ${k.toFixed(3)} * smoothstep(3.0, 6.0, vSideW.y) * sideReach();`);
+    };
+    const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
+    mat.customProgramCacheKey = () => pk() + "|side-" + mode + k;
+    mat.needsUpdate = true;
+  }
+
   bindModelMaterials(root, tex) {
     root.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -503,6 +576,7 @@ vec4 triSample(sampler2D t) {
 
       if (mName.includes("Mat_Shell_White") || mName.includes("Mat_OBJ_Arch")) {
         this.groups.shell.push(mat);
+        this.applySideGlow(mat, "add");
       } else if (mName.includes("Mat_Glass_Pavilion")) {
         mat.transparent = true;
         mat.opacity = 0.42;
@@ -520,7 +594,7 @@ vec4 triSample(sampler2D t) {
         mat.alphaTest = 0.42;
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
-        mat.emissive = new THREE.Color(0x28d7ff);
+        mat.emissive = new THREE.Color(0x1f86ff);
         mat.emissiveIntensity = 0.52;
         mat.needsUpdate = true;
         this.groups.canopyWest.push(mat);
@@ -534,7 +608,7 @@ vec4 triSample(sampler2D t) {
         mat.alphaTest = 0.42;
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
-        mat.emissive = new THREE.Color(0xffaa33);
+        mat.emissive = new THREE.Color(0xff8420);
         mat.emissiveIntensity = 0.52;
         mat.needsUpdate = true;
         this.groups.canopyEast.push(mat);
@@ -551,21 +625,26 @@ vec4 triSample(sampler2D t) {
         this.groups.cityLinks.push(mat);
       } else if (mName.includes("Mat_Kerb_Concrete")) {
         mat.color.set(0xdedad2); mat.roughness = 0.85; mat.metalness = 0.0;
+        this.applySideGlow(mat, "add", 1.8);
+        this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Cycle_Track")) {
         mat.map = tex.cycleColor;
         mat.roughnessMap = tex.cycleRough;
         mat.needsUpdate = true;
         this.groups.cycle.push(mat);
+        this.applySideGlow(mat, "add", 2.6);
       } else if (mName.includes("Mat_Sidewalk_Amber")) {
         mat.map = tex.sideColor;
         mat.roughnessMap = tex.sideRough;
         mat.needsUpdate = true;
         this.groups.sidewalk.push(mat);
+        this.applySideGlow(mat, "add", 2.8);
       } else if (mName.includes("Mat_Timber_Teak")) {
         mat.map = tex.timberColor;
         mat.roughnessMap = tex.timberRough;
         mat.needsUpdate = true;
         this.groups.timber.push(mat);
+        this.applySideGlow(mat, "add", 2.2);
       } else if (/Mat_LED_Strip\d/.test(mName)) {
         // V12 linear light lines along the deck: cyan (west) -> white (arch) -> gold (east), steady
         const k = parseInt(mName.match(/Mat_LED_Strip(\d)/)[1], 10);
@@ -573,7 +652,8 @@ vec4 triSample(sampler2D t) {
         const LED_PAL = [0x12b8ff, 0x1fc8ff, 0x7fdcff, 0xeef4ff, 0xffc57a, 0xffa23c, 0xff8a1e];
         const c = new THREE.Color(LED_PAL[k]);
         mat.color.copy(c).multiplyScalar(0.6);
-        mat.emissive = c;
+        mat.emissive = new THREE.Color(0xffffff);
+        this.applySideGlow(mat, "tint");
         mat.emissiveIntensity = 2.6;
         mat.side = THREE.DoubleSide;
         obj.castShadow = false;
@@ -615,6 +695,7 @@ vec4 triSample(sampler2D t) {
         mat.envMapIntensity = 0.12;
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Highway_Asphalt") || mName.includes("Mat_Local_Road")) {
+        if (mName.includes("Mat_Local_Road")) this.applySideGlow(mat, "add", 1.6);
         if (mName.includes("Mat_Highway_Asphalt")) {
           mat.map = tex.highwayColor;
           mat.roughnessMap = tex.highwayRough;
@@ -629,6 +710,7 @@ vec4 triSample(sampler2D t) {
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Road_Mark_") || mName.includes("Mat_Concrete_Barrier")) {
         obj.castShadow = false;
+        if (mName.includes("Mat_Road_Mark_")) this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Median_Sand")) {
         obj.castShadow = false;
         this.groups.ground.push(mat);
@@ -931,6 +1013,7 @@ vec4 triSample(sampler2D t) {
     this.renderer.toneMappingExposure = m.exposure;
     this.bloomPass.strength = m.bloomStrength;
     this.bloomPass.threshold = m.bloomThreshold;
+    this.bloomPass.radius = m.bloomRadius ?? 0.32;
 
     this.starMat.opacity = m.starOpacity;
 
@@ -939,6 +1022,9 @@ vec4 triSample(sampler2D t) {
     this.groups.ledArch.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.82));
     this.groups.canopyWest.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
     this.groups.canopyEast.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
+    [...this.groups.canopyWest, ...this.groups.canopyEast].forEach((mat) => {
+      if (mat.userData.themeColor) mat.color.copy(mat.userData.themeColor).multiplyScalar(moodId === "night" ? 0.3 : 1.0);
+    });
     this.groups.interior.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.85));
     this.groups.skyline.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow));
     this.groups.villas.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow * 0.62));
@@ -958,18 +1044,20 @@ vec4 triSample(sampler2D t) {
     // V11 even architectural lighting: road pools, steady street/path lights, soft shell uplight
     const night = moodId === "night";
     const dusk = moodId === "sunset";
-    this.groups.heroRoad.forEach((r) => (r.emissiveIntensity = night ? 0.2 : dusk ? 0.035 : 0.0));
-    this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 2.2 : dusk ? 1.0 : 0.15));
+    this.groups.heroRoad.forEach((r) => (r.emissiveIntensity = night ? 0.05 : dusk ? 0.035 : 0.0));
+    this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 1.6 : dusk ? 1.0 : 0.15));
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
     this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.8 : dusk ? 1.3 : 0.0));
+    if (this.sideGlowU) this.sideGlowU.uSideK.value = night ? (m.shellSideGlow ?? 0.0) : 0.0;
+    (this.lightPools || []).forEach((lp) => { lp.mat.opacity = night ? lp.base : 0; lp.mat.visible = night; });
     this.groups.shell.forEach((sm) => {
       if (!sm.emissive) return;
       sm.emissive.set(night ? 0x8fa9d6 : 0xffe2c2);
       sm.emissiveIntensity = night ? 0.0 : dusk ? 0.035 : 0.0;
       // V16b: at night the white shell steps back so the cyan / gold light lines read, as in the renderings
       if (!sm.userData.dayColor) sm.userData.dayColor = sm.color.clone();
-      if (moodId !== "maquette") sm.color.copy(night ? new THREE.Color(0x8d929c) : sm.userData.dayColor);
+      if (moodId !== "maquette") sm.color.copy(sm.userData.dayColor).multiplyScalar(night ? 0.38 : 1.0);
       sm.envMapIntensity = night ? 0.3 : 0.45;
     });
 
@@ -1004,8 +1092,20 @@ vec4 triSample(sampler2D t) {
         this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
       } else {
-        this.groups.highway.forEach((m2) => (m2.roughness = 0.5));
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.78));
+        // V19: deep night like the renderings: dark massing so only the bridge light reads
+        const dim = (arr, f) => arr.forEach((m2) => m2.color.multiplyScalar(f));
+        dim(this.groups.skyline, 0.3);
+        dim(this.groups.villas, 0.42);
+        dim(this.groups.highway, 0.55);
+        dim(this.groups.ground, 0.45);
+        dim(this.groups.parkGrass, 0.42);
+        dim(this.groups.foliage, 0.45);
       }
+      [...this.groups.cycle, ...this.groups.sidewalk, ...this.groups.timber].forEach((m2) => {
+        const base = m2.userData.themeColor || this.originalMatProps.get(m2)?.color;
+        if (base) m2.color.copy(base).multiplyScalar(moodId === "night" ? 0.42 : 1.0);
+      });
       this.groups.canalWater.forEach((m2) => {
         m2.emissive.set(0x051833);
         m2.emissiveIntensity = 0.45;
@@ -1021,12 +1121,16 @@ vec4 triSample(sampler2D t) {
       mat.color.set(theme.shellColor);
       mat.metalness = theme.shellMetal;
       mat.roughness = theme.shellRough;
+      mat.userData.dayColor = mat.color.clone();
+      if (this.currentMoodId === "night") mat.color.multiplyScalar(0.38);
     });
 
     [...this.groups.canopyWest, ...this.groups.canopyEast].forEach((mat) => {
       mat.color.set(theme.canopyColor);
       mat.metalness = theme.canopyMetal;
       mat.roughness = theme.canopyRough;
+      mat.userData.themeColor = mat.color.clone();
+      if (this.currentMoodId === "night") mat.color.multiplyScalar(0.3);
     });
 
     this.groups.steel.forEach((mat) => {
@@ -1046,6 +1150,8 @@ vec4 triSample(sampler2D t) {
         mat.color.copy(orig.color);
         mat.roughness = orig.roughness;
       }
+      mat.userData.themeColor = mat.color.clone();
+      if (this.currentMoodId === "night") mat.color.multiplyScalar(0.42);
       mat.needsUpdate = true;
     });
   }
