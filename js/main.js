@@ -7,10 +7,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=12";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=12";
-import { BridgeUI } from "./ui.js?v=12";
-import { DubaiAmbientAudio } from "./audio.js?v=12";
+import { makePedestrian, makeCyclist } from "./people.js?v=13";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=13";
+import { BridgeUI } from "./ui.js?v=13";
+import { DubaiAmbientAudio } from "./audio.js?v=13";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -71,7 +71,11 @@ class SundialBridgeApp {
       parkGrass: [],
       foliage: [],
       highway: [],
-      ground: []
+      ground: [],
+      heroRoad: [],
+      streetLamps: [],
+      pathLights: [],
+      cityLinks: []
     };
     this.originalMatProps = new Map();
 
@@ -319,6 +323,28 @@ class SundialBridgeApp {
     }
   }
 
+  // Soft warm pools of streetlight on the carriageway, one per 58 m pole pitch, never blown out
+  makeRoadPoolTexture() {
+    if (this._roadPool) return this._roadPool;
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 256;
+    const g = c.getContext("2d");
+    const grd = g.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0.0, "rgb(52,52,52)");
+    grd.addColorStop(0.5, "rgb(255,255,255)");
+    grd.addColorStop(1.0, "rgb(52,52,52)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 16, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(1, 24 / 58);
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    this._roadPool = t;
+    return t;
+  }
+
   // Re-aim the orbit pivot at the arch, keeping the current viewing distance.
   recentreOnArch() {
     const pivot = new THREE.Vector3(...ARCH_PIVOT);
@@ -380,14 +406,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=12")
+    fetch("./assets/models/bridge_paths.json?v=13")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=12",
+      "./assets/models/sundial_bridge.glb?v=13",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -420,8 +446,21 @@ class SundialBridgeApp {
       obj.receiveShadow = true;
 
       const name = obj.name || "";
-      const mat = obj.material;
+      let mat = obj.material;
       const mName = mat?.name || "";
+      const pName = obj.parent?.name || "";
+
+      // V11: steady warm light sources get their own material (not the pulsing bridge LEDs)
+      if (mName.includes("Mat_LED_Gold") && (/Streetlights_Lamps|Park_Bollards/.test(name + pName))) {
+        mat = obj.material = mat.clone();
+        const isLamp = /Streetlights_Lamps/.test(name + pName);
+        mat.color.set(0xffe2b0);
+        mat.emissive = new THREE.Color(isLamp ? 0xffc27a : 0xffb661);
+        mat.emissiveIntensity = isLamp ? 2.2 : 1.6;
+        (isLamp ? this.groups.streetLamps : this.groups.pathLights).push(mat);
+        obj.castShadow = false;
+        return;
+      }
 
       if (mName.includes("Mat_Shell_White") || mName.includes("Mat_OBJ_Arch")) {
         this.groups.shell.push(mat);
@@ -461,8 +500,12 @@ class SundialBridgeApp {
       } else if (mName.includes("Mat_CycleTrack_Red")) {
         // Dubai RTA red cycle-track asphalt
         mat.color.set(0xa23a2a); mat.roughness = 0.88; mat.metalness = 0.0;
+        mat.emissive = new THREE.Color(0xff9a5a); mat.emissiveIntensity = 0;
+        this.groups.cityLinks.push(mat);
       } else if (mName.includes("Mat_Sidewalk_Paver")) {
         mat.color.set(0xcbbfa9); mat.roughness = 0.92; mat.metalness = 0.0;
+        mat.emissive = new THREE.Color(0xffc98e); mat.emissiveIntensity = 0;
+        this.groups.cityLinks.push(mat);
       } else if (mName.includes("Mat_Kerb_Concrete")) {
         mat.color.set(0xdedad2); mat.roughness = 0.85; mat.metalness = 0.0;
       } else if (mName.includes("Mat_Cycle_Track")) {
@@ -500,6 +543,11 @@ class SundialBridgeApp {
         mat.emissiveIntensity = 2.6;
         this.groups.interior.push(mat);
       } else if (mName.includes("Mat_Highway_Hero")) {
+        // streetlight pools every 58 m along the E44 (UV v = metres / 24)
+        mat.emissiveMap = this.makeRoadPoolTexture();
+        mat.emissive = new THREE.Color(0xffb36b);
+        mat.emissiveIntensity = 0.0;
+        this.groups.heroRoad.push(mat);
         mat.roughnessMap = tex.highwayRough;
         mat.roughness = 0.34;
         mat.metalness = 0.14;
@@ -522,7 +570,7 @@ class SundialBridgeApp {
         obj.castShadow = false;
         this.groups.ground.push(mat);
       } else if (mName.includes("Mat_Context_Highrise") || mName.includes("Mat_Context_Midrise") || mName.includes("Mat_Context_Burj")) {
-        mat.emissive = new THREE.Color(0xffffff);
+        mat.emissive = new THREE.Color(0xffe8c8);
         mat.emissiveMap = tex.cityWin;
         mat.map = tex.cityDay;
         mat.color.set(0xffffff);
@@ -533,7 +581,7 @@ class SundialBridgeApp {
         obj.castShadow = false;
         this.groups.skyline.push(mat);
       } else if (mName.includes("Mat_Context_Villa")) {
-        mat.emissive = new THREE.Color(0xffffff);
+        mat.emissive = new THREE.Color(0xffcf96); // warm residential light
         mat.emissiveMap = tex.villaWin;
         mat.emissiveIntensity = 1.05;
         mat.needsUpdate = true;
@@ -580,15 +628,15 @@ class SundialBridgeApp {
     const cabinGeo = new THREE.BoxGeometry(1.58, 0.52, 2.3);
     const busGeo = new THREE.BoxGeometry(2.5, 2.9, 11.5);
     const lampGeo = new THREE.BoxGeometry(0.38, 0.14, 0.06);
-    const trailGeo = new THREE.BoxGeometry(0.34, 0.2, 9.0);
+    const trailGeo = new THREE.BoxGeometry(0.16, 0.08, 7.0); // thin light streaks, not blocks
     const paint = [0xf2f2f0, 0x111317, 0x9aa1aa, 0x2b3a52, 0x8f1d1d, 0xd9d6cf, 0x56606b, 0x1f4d3a];
     const paintMats = paint.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.28, metalness: 0.55 }));
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1118, roughness: 0.08, metalness: 0.4 });
     const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 2.0 });
     const tailMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff2030, emissiveIntensity: 2.0 });
     this.carLampMats = [headMat, tailMat];
-    const headTrailMat = new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.8, depthWrite: false });
-    const tailTrailMat = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.8, depthWrite: false });
+    const headTrailMat = new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+    const tailTrailMat = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
     this.trafficMeshes.push(headTrailMat, tailTrailMat);
 
     this.highwayLanes = [];
@@ -800,7 +848,7 @@ class SundialBridgeApp {
     this.groups.canopyEast.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
     this.groups.interior.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.85));
     this.groups.skyline.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow));
-    this.groups.villas.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow * 0.9));
+    this.groups.villas.forEach((mat) => (mat.emissiveIntensity = m.cityWinGlow * 0.62));
     this.groups.canalGlow.forEach((mat) => (mat.emissiveIntensity = m.canalGlow));
 
     this.washLights.forEach((w) => {
@@ -808,11 +856,24 @@ class SundialBridgeApp {
     });
 
     this.trafficMeshes.forEach((tm) => {
-      tm.opacity = moodId === "night" ? m.trafficGlow * 0.8 : 0;
+      tm.opacity = moodId === "night" ? m.trafficGlow * 0.72 : 0;
       tm.visible = moodId === "night";
     });
-    const lampI = moodId === "night" ? 3.2 : 0.7;
+    const lampI = moodId === "night" ? 2.4 : 0.7;
     (this.carLampMats || []).forEach((lm) => (lm.emissiveIntensity = lampI));
+
+    // V11 even architectural lighting: road pools, steady street/path lights, soft shell uplight
+    const night = moodId === "night";
+    const dusk = moodId === "sunset";
+    this.groups.heroRoad.forEach((r) => (r.emissiveIntensity = night ? 0.2 : dusk ? 0.035 : 0.0));
+    this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 2.2 : dusk ? 1.0 : 0.15));
+    this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
+    this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
+    this.groups.shell.forEach((sm) => {
+      if (!sm.emissive) return;
+      sm.emissive.set(night ? 0x8fa9d6 : 0xffe2c2);
+      sm.emissiveIntensity = night ? 0.11 : dusk ? 0.035 : 0.0;
+    });
 
     if (moodId === "maquette") {
       // Crisp Museum Architectural White Model Mode (matching image60.jpg!)
@@ -839,7 +900,7 @@ class SundialBridgeApp {
         }
       });
       if (moodId === "sunset") {
-        this.groups.ground.forEach((m2) => m2.color.set(0x7d5c3e));
+        this.groups.ground.forEach((m2) => m2.color.set(0x8a7766));
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
       } else if (moodId === "sunrise") {
         this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
@@ -968,8 +1029,8 @@ class SundialBridgeApp {
     // Blue-Hour Breathing Night Pulse Glow
     if (this.currentMoodId === "night") {
       const base = MOOD_PRESETS.night.ledIntensity;
-      const waveA = base * (0.86 + 0.20 * Math.sin(elapsed * 1.4));
-      const waveB = base * (0.86 + 0.20 * Math.sin(elapsed * 1.4 + Math.PI * 0.6));
+      const waveA = base * (0.94 + 0.07 * Math.sin(elapsed * 1.4));
+      const waveB = base * (0.94 + 0.07 * Math.sin(elapsed * 1.4 + Math.PI * 0.6));
       this.groups.ledCyan.forEach((m) => (m.emissiveIntensity = waveA));
       this.groups.ledGold.forEach((m) => (m.emissiveIntensity = waveB));
       this.groups.ledArch.forEach((m) => (m.emissiveIntensity = (waveA + waveB) * 0.42));
