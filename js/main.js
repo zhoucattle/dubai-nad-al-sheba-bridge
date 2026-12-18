@@ -7,10 +7,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=15";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=15";
-import { BridgeUI } from "./ui.js?v=15";
-import { DubaiAmbientAudio } from "./audio.js?v=15";
+import { makePedestrian, makeCyclist } from "./people.js?v=16";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=16";
+import { BridgeUI } from "./ui.js?v=16";
+import { DubaiAmbientAudio } from "./audio.js?v=16";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -407,14 +407,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=15")
+    fetch("./assets/models/bridge_paths.json?v=16")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=15",
+      "./assets/models/sundial_bridge.glb?v=16",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -524,13 +524,15 @@ class SundialBridgeApp {
         mat.roughnessMap = tex.timberRough;
         mat.needsUpdate = true;
         this.groups.timber.push(mat);
-      } else if (mName.includes("Mat_LED_StripCyan") || mName.includes("Mat_LED_StripGold")) {
-        // V11 linear light lines along the deck, steady (no pulse)
-        const cy = mName.includes("Cyan");
-        mat.color.set(cy ? 0xbff4ff : 0xffe0b0);
-        mat.emissive = new THREE.Color(cy ? 0x3fd6ff : 0xffa040);
-        mat.emissiveIntensity = 2.0;
-        mat.toneMapped = true;
+      } else if (/Mat_LED_Strip\d/.test(mName)) {
+        // V12 linear light lines along the deck: cyan (west) -> white (arch) -> gold (east), steady
+        const k = parseInt(mName.match(/Mat_LED_Strip(\d)/)[1], 10);
+        const f = (k + 0.5) / 7;
+        const cy = new THREE.Color(0x2fd2ff), wh = new THREE.Color(0xeef4ff), au = new THREE.Color(0xff9a32);
+        const c = f < 0.5 ? cy.clone().lerp(wh, f / 0.5) : wh.clone().lerp(au, (f - 0.5) / 0.5);
+        mat.color.copy(c).lerp(new THREE.Color(0xffffff), 0.5);
+        mat.emissive = c;
+        mat.emissiveIntensity = 2.6;
         obj.castShadow = false;
         obj.receiveShadow = false;
         this.groups.ledLines.push(mat);
@@ -886,7 +888,7 @@ class SundialBridgeApp {
     this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 2.2 : dusk ? 1.0 : 0.15));
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
-    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.0 : dusk ? 0.55 : 0.0));
+    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.6 : dusk ? 0.7 : 0.0));
     this.groups.shell.forEach((sm) => {
       if (!sm.emissive) return;
       sm.emissive.set(night ? 0x8fa9d6 : 0xffe2c2);
