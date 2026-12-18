@@ -6,8 +6,8 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=26";
-import { ICONS } from "./icons.js?v=26";
+} from "./data.js?v=28";
+import { ICONS } from "./icons.js?v=28";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -101,7 +101,9 @@ export class BridgeUI {
       btn.type = "button";
       btn.className = "seg-btn" + (mt.id === "uhpc" ? " active" : "");
       btn.dataset.mat = mt.id;
-      btn.innerHTML = `<span class="swatch" style="background:${mt.swatch}"></span><span>${this.t(mt.labelZh, mt.labelEn)}</span>`;
+      const full = this.t(mt.labelZh, mt.labelEn);
+      btn.title = full;
+      btn.innerHTML = `<span class="swatch" style="background:${mt.swatch}"></span><span>${full.split(/\s*\+\s*/)[0]}</span>`;
       btn.addEventListener("click", () => {
         this.setActiveSegment(matWrap, btn);
         this.app.applyMaterialTheme(mt.id);
