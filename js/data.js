@@ -249,7 +249,7 @@ export const HOTSPOTS = [
     tagZh: "02 VIEWING FRAME",
     titleZh: "中央日晷拱框 · ~20m 跨河波浪拱门",
     titleEn: "Sundial Arch · ~20m Viewing Frame",
-    descZh: "跨度约50米、顶点高~20米的流体抛物线波浪拱门与23根细拉索构成“城市日晷”，在E44高速上框出日出日落与城市地标。",
+    descZh: "跨度约50米、顶点高~20米的流体抛物线波浪拱门与33根锚固于两侧护板的细拉索构成“城市日晷”，在E44高速上框出日出日落与城市地标。",
     descEn: "50 m span sculpted wave-arch rising ~20 m above grade with 23 tension hangers—framing sunrise, sunset, and Dubai skyline.",
     renderIds: ["sunset_vista", "sunrise_vista"]
   },

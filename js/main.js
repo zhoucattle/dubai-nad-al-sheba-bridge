@@ -7,14 +7,38 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=10";
-import { BridgeUI } from "./ui.js?v=10";
-import { DubaiAmbientAudio } from "./audio.js?v=10";
+import { makePedestrian, makeCyclist } from "./people.js?v=11";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=11";
+import { BridgeUI } from "./ui.js?v=11";
+import { DubaiAmbientAudio } from "./audio.js?v=11";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
 function rotLocalVec(lx, ly, lz) {
   return new THREE.Vector3(lx * C41 + ly * S41, lz, lx * S41 - ly * C41);
+}
+
+
+// ---- polyline lane paths (real E44 alignment) ----
+const _tmpDir = new THREE.Vector3();
+function makeLanePath(pts) {
+  const P = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  const cum = [0];
+  for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + P[i].distanceTo(P[i - 1]));
+  return { P, cum, len: cum[cum.length - 1] };
+}
+function samplePath(path, s, out, outDir) {
+  const { P, cum } = path;
+  s = Math.max(0, Math.min(path.len, s));
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (cum[m] <= s) lo = m; else hi = m;
+  }
+  const t = (s - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
+  out.lerpVectors(P[lo], P[hi], t);
+  if (outDir) outDir.subVectors(P[hi], P[lo]).normalize();
+  return out;
 }
 
 class SundialBridgeApp {
@@ -356,14 +380,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=10")
+    fetch("./assets/models/bridge_paths.json?v=11")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=10",
+      "./assets/models/sundial_bridge.glb?v=11",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -434,6 +458,13 @@ class SundialBridgeApp {
         this.groups.canopyEast.push(mat);
       } else if (mName.includes("Mat_Brushed_Steel")) {
         this.groups.steel.push(mat);
+      } else if (mName.includes("Mat_CycleTrack_Red")) {
+        // Dubai RTA red cycle-track asphalt
+        mat.color.set(0xa23a2a); mat.roughness = 0.88; mat.metalness = 0.0;
+      } else if (mName.includes("Mat_Sidewalk_Paver")) {
+        mat.color.set(0xcbbfa9); mat.roughness = 0.92; mat.metalness = 0.0;
+      } else if (mName.includes("Mat_Kerb_Concrete")) {
+        mat.color.set(0xdedad2); mat.roughness = 0.85; mat.metalness = 0.0;
       } else if (mName.includes("Mat_Cycle_Track")) {
         mat.map = tex.cycleColor;
         mat.roughnessMap = tex.cycleRough;
@@ -562,13 +593,11 @@ class SundialBridgeApp {
 
     this.highwayLanes = [];
     (paths.highwayLanes || []).forEach((lane, li) => {
-      const origin = new THREE.Vector3(...lane.origin);
-      const dir = new THREE.Vector3(...lane.dir).normalize();
-      const yaw = Math.atan2(dir.x, dir.z);
+      // V9: each lane is a polyline that follows the real curved E44 alignment
+      const path = makeLanePath(lane.pts);
       const laneSpeed = rnd(22, 31);
-      this.highwayLanes.push({ origin, dir, yaw, sMin: lane.sMin, sMax: lane.sMax, speed: laneSpeed });
+      this.highwayLanes.push({ path, northbound: lane.isNorthbound, speed: laneSpeed });
       const count = 16; // ~1 car / 190 m per lane over the 3.1 km corridor
-      const sSpan = lane.sMax - lane.sMin;
       for (let i = 0; i < count; i++) {
         const grp = new THREE.Group();
         const isBus = Math.random() < 0.07 && li % 3 === 0;
@@ -599,10 +628,9 @@ class SundialBridgeApp {
         hTrail.scale.set(2.4, 0.6, 0.6);
         hTrail.position.set(0, 0.5, len + 3.0);
         grp.add(hTrail);
-        grp.rotation.y = yaw;
         this.scene.add(grp);
-        const s0 = lane.sMin + ((i + rnd(0.05, 0.6)) / count) * sSpan;
-        this.trafficAgents.push({ mesh: grp, origin, dir, s: s0, sMin: lane.sMin, sMax: lane.sMax, speed: laneSpeed * rnd(0.96, 1.04) });
+        const s0 = ((i + rnd(0.05, 0.6)) / count) * path.len;
+        this.trafficAgents.push({ mesh: grp, path, s: s0, speed: laneSpeed * rnd(0.96, 1.04) });
       }
     });
 
@@ -613,50 +641,22 @@ class SundialBridgeApp {
       { curve: buildCurve(paths.cyclePathWestbound), color: 0xffbe4d }
     ];
     this.cycleCurves = curves.map((c) => c.curve);
-    const wheelGeo = new THREE.TorusGeometry(0.34, 0.04, 6, 18);
-    const frameGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.05, 5);
-    const torsoGeo = new THREE.CapsuleGeometry(0.17, 0.5, 4, 8);
-    const legGeo = new THREE.CapsuleGeometry(0.065, 0.5, 3, 6);
-    const headGeo = new THREE.SphereGeometry(0.13, 10, 8);
-    const helmetGeo = new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const lampOrb = new THREE.SphereGeometry(0.07, 6, 6);
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.5, metalness: 0.4 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc89a78, roughness: 0.7 });
-    const jerseys = [0x1b2330, 0xf2f2f2, 0x2a6fd6, 0xe0452b, 0x18a68a, 0xf0b43a];
+    // V9: articulated road cyclists (spoked wheels, IK legs on the cranks)
     curves.forEach(({ curve, color }) => {
       const n = 8;
       for (let i = 0; i < n; i++) {
-        const g = new THREE.Group();
-        const jersey = new THREE.MeshStandardMaterial({ color: jerseys[(i + (color & 7)) % jerseys.length], roughness: 0.55 });
-        const wF = new THREE.Mesh(wheelGeo, darkMat); wF.rotation.y = Math.PI / 2; wF.position.set(0, 0.34, 0.52);
-        const wB = new THREE.Mesh(wheelGeo, darkMat); wB.rotation.y = Math.PI / 2; wB.position.set(0, 0.34, -0.52);
-        const fr = new THREE.Mesh(frameGeo, darkMat); fr.rotation.x = Math.PI / 2; fr.position.set(0, 0.62, 0);
-        const torso = new THREE.Mesh(torsoGeo, jersey); torso.position.set(0, 1.12, -0.02); torso.rotation.x = 1.0;
-        const head = new THREE.Mesh(headGeo, skinMat); head.position.set(0, 1.42, 0.36);
-        const helmet = new THREE.Mesh(helmetGeo, jersey); helmet.position.copy(head.position); helmet.position.y += 0.03;
-        const legL = new THREE.Mesh(legGeo, darkMat); legL.position.set(-0.12, 0.72, -0.12);
-        const legR = new THREE.Mesh(legGeo, darkMat); legR.position.set(0.12, 0.72, -0.12);
-        const lamp = new THREE.Mesh(lampOrb, new THREE.MeshBasicMaterial({ color }));
-        lamp.position.set(0, 0.9, 0.62);
-        g.add(wF, wB, fr, torso, head, helmet, legL, legR, lamp);
-        this.scene.add(g);
-        this.cyclistAgents.push({ mesh: g, curve, u: (i + Math.random() * 0.4) / n, mps: rnd(5.5, 8.5), legs: [legL, legR], phase: Math.random() * 6 });
+        const rig = makeCyclist(color);
+        this.scene.add(rig.group);
+        this.cyclistAgents.push({ mesh: rig.group, rig, curve, u: (i + Math.random() * 0.4) / n, mps: rnd(5.5, 8.5), phase: Math.random() * 6 });
       }
     });
 
     // 3. Pedestrians on the main-span sidewalk + strollers on the DXBIKE ramp
-    const personGeo = new THREE.CapsuleGeometry(0.2, 0.95, 4, 8);
-    const pHeadGeo = new THREE.SphereGeometry(0.12, 10, 8);
-    const clothes = [0xf1ece2, 0x2f3a4a, 0xb0563a, 0xdfc49a, 0x4c6d5c, 0x8a8fa0, 0x111111];
     const makePerson = () => {
-      const wg = new THREE.Group();
-      const m = new THREE.MeshStandardMaterial({ color: clothes[Math.floor(Math.random() * clothes.length)], roughness: 0.75 });
-      const body = new THREE.Mesh(personGeo, m); body.position.y = 0.78;
-      const head = new THREE.Mesh(pHeadGeo, skinMat); head.position.y = 1.55;
-      wg.add(body, head);
-      wg.scale.setScalar(rnd(0.9, 1.06));
-      this.scene.add(wg);
-      return wg;
+      const rig = makePedestrian();
+      this.scene.add(rig.group);
+      rig.group.userData.rig = rig;
+      return rig.group;
     };
     const df = paths.deckFrame;
     if (df) {
@@ -678,6 +678,23 @@ class SundialBridgeApp {
         this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: rampCurve, u: i / 6, dir: i % 2 === 0 ? 1 : -1, speed: rnd(0.008, 0.012), phase: Math.random() * 6 });
       }
     }
+
+    // V9: city cycle track + sidewalk continuing from both ramps (traced from satellite imagery)
+    Object.values(paths.cityLinks || {}).forEach((link) => {
+      if (!link.track || link.track.length < 3) return;
+      const tc = buildCurve(link.track);
+      const wc = buildCurve(link.walk);
+      for (let i = 0; i < 4; i++) {
+        const rig = makeCyclist(0xffffff);
+        this.scene.add(rig.group);
+        // two-way track: alternate directions, keep to the right-hand half
+        this.cyclistAgents.push({ mesh: rig.group, rig, curve: tc, u: Math.random(), mps: rnd(4.5, 7.5) * (i % 2 ? -1 : 1), lane: i % 2 ? -0.75 : 0.75, phase: Math.random() * 6 });
+      }
+      for (let i = 0; i < 5; i++) {
+        const len = wc.getLength();
+        this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: wc, u: Math.random(), dir: i % 2 ? -1 : 1, speed: rnd(1.0, 1.45) / len, mps: 1.2, phase: Math.random() * 6 });
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -688,9 +705,9 @@ class SundialBridgeApp {
     this.flyAnim = null;
     this.setAutoRotate(false, true);
     if (kind === "drive" && this.highwayLanes?.length) {
-      const nb = this.highwayLanes.filter((l) => l.dir.dot(this.highwayLanes[this.highwayLanes.length - 1].dir) > 0);
+      const nb = this.highwayLanes.filter((l) => l.northbound);
       const lane = nb[Math.min(3, nb.length - 1)];
-      this.follow = { kind, lane, s: -650, speed: 24 };
+      this.follow = { kind, lane, s: lane.path.len / 2 - 650, speed: 24 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
       this.follow = { kind, agent: this.cyclistAgents[1] };
     } else if (kind === "walk") {
@@ -726,10 +743,10 @@ class SundialBridgeApp {
     let pos, look;
     if (f.kind === "drive") {
       f.s += f.speed * dt;
-      if (f.s > 1500) f.s = -1500;
-      const L = f.lane;
-      pos = L.origin.clone().addScaledVector(L.dir, f.s).addScaledVector(up, 1.35);
-      look = pos.clone().addScaledVector(L.dir, 60).addScaledVector(up, 3.2);
+      const P = f.lane.path;
+      if (f.s > P.len - 70) f.s = 60;
+      pos = samplePath(P, f.s, new THREE.Vector3()).addScaledVector(up, 1.35);
+      look = samplePath(P, f.s + 60, new THREE.Vector3()).addScaledVector(up, 4.5);
     } else if (f.kind === "ride") {
       const a = f.agent;
       const len = a.len || a.curve.getLength();
@@ -904,21 +921,24 @@ class SundialBridgeApp {
     // Highway traffic
     for (const car of this.trafficAgents) {
       car.s += car.speed * dt;
-      if (car.s > car.sMax) car.s = car.sMin;
-      car.mesh.position.copy(car.origin).addScaledVector(car.dir, car.s);
+      if (car.s > car.path.len) car.s -= car.path.len;
+      samplePath(car.path, car.s, car.mesh.position, _tmpDir);
+      car.mesh.rotation.y = Math.atan2(_tmpDir.x, _tmpDir.z);
     }
 
     // Cyclists: constant metres-per-second along each curve, pedalling legs
     for (const cyc of this.cyclistAgents) {
       if (!cyc.len) cyc.len = cyc.curve.getLength();
-      cyc.u = (cyc.u + (cyc.mps * dt) / cyc.len) % 1.0;
+      cyc.u = (((cyc.u + (cyc.mps * dt) / cyc.len) % 1.0) + 1.0) % 1.0;
       const pt = cyc.curve.getPointAt(cyc.u);
       const tan = cyc.curve.getTangentAt(cyc.u);
+      if (cyc.mps < 0) tan.negate();
+      if (cyc.lane) pt.add(new THREE.Vector3(-tan.z, 0, tan.x).normalize().multiplyScalar(-cyc.lane));
       cyc.mesh.position.copy(pt);
       cyc.mesh.lookAt(pt.x + tan.x, pt.y + tan.y, pt.z + tan.z);
-      const ph = elapsed * cyc.mps * 1.6 + cyc.phase;
-      cyc.legs[0].rotation.x = Math.sin(ph) * 0.55;
-      cyc.legs[1].rotation.x = -Math.sin(ph) * 0.55;
+      // cadence ~85 rpm at 7 m/s
+      cyc.crank = (cyc.crank || cyc.phase) + dt * Math.abs(cyc.mps) * 1.27;
+      cyc.rig.update(cyc.crank, Math.abs(cyc.mps));
     }
 
     // Pedestrians
@@ -928,17 +948,20 @@ class SundialBridgeApp {
         if (wk.t > wk.tMax) { wk.t = wk.tMax; wk.dir = -1; }
         if (wk.t < wk.tMin) { wk.t = wk.tMin; wk.dir = 1; }
         const p = wk.o.clone().addScaledVector(wk.ax, wk.t).addScaledVector(wk.lat, wk.n);
-        p.y = wk.y + Math.abs(Math.sin(elapsed * 5.2 + wk.phase)) * 0.04;
+        p.y = wk.y;
         wk.mesh.position.copy(p);
         const fwd = wk.ax.clone().multiplyScalar(wk.dir);
         wk.mesh.lookAt(p.x + fwd.x, p.y, p.z + fwd.z);
+        wk.mesh.userData.rig?.update(elapsed * wk.mps * 4.6 + wk.phase, wk.mps);
       } else {
         wk.u += wk.dir * wk.speed * dt;
         if (wk.u >= 1.0) { wk.u = 1.0; wk.dir = -1; }
         else if (wk.u <= 0.0) { wk.u = 0.0; wk.dir = 1; }
         const pt = wk.curve.getPointAt(wk.u);
-        pt.y += Math.abs(Math.sin(elapsed * 5.2 + wk.phase)) * 0.04;
+        const tn = wk.curve.getTangentAt(wk.u).multiplyScalar(wk.dir);
         wk.mesh.position.copy(pt);
+        wk.mesh.lookAt(pt.x + tn.x, pt.y, pt.z + tn.z);
+        wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
       }
     }
 
@@ -960,5 +983,5 @@ class SundialBridgeApp {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  new SundialBridgeApp();
+  window.__bridgeApp = new SundialBridgeApp();
 });
