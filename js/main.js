@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=32";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=32";
-import { BridgeUI } from "./ui.js?v=32";
-import { buildTraffic } from "./vehicles.js?v=32";
-import { DubaiAmbientAudio } from "./audio.js?v=32";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=33";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=33";
+import { BridgeUI } from "./ui.js?v=33";
+import { buildTraffic } from "./vehicles.js?v=33";
+import { DubaiAmbientAudio } from "./audio.js?v=33";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -410,14 +410,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=32")
+    fetch("./assets/models/bridge_paths.json?v=33")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=32",
+      "./assets/models/sundial_bridge.glb?v=33",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -847,7 +847,7 @@ vec4 triSample(sampler2D t) {
     if (kind === "drive" && this.highwayLanes?.length) {
       const nb = this.highwayLanes.filter((l) => l.northbound);
       const lane = nb[Math.min(3, nb.length - 1)];
-      this.follow = { kind, lane, s: lane.path.len / 2 - 650, speed: 24 };
+      this.follow = { kind, lane, s: lane.path.len / 2 - 170, speed: 17, s0: lane.path.len / 2 - 190, s1: lane.path.len / 2 + 160 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
       this.follow = { kind, agent: this.cyclistAgents[1] };
     } else if (kind === "walk") {
@@ -884,6 +884,7 @@ vec4 triSample(sampler2D t) {
     if (f.kind === "drive") {
       f.s += f.speed * dt;
       const P = f.lane.path;
+      if (f.s1 && f.s > f.s1) f.s = f.s0; // loop the approach so the bridge stays the subject
       if (f.s > P.len - 70) f.s = 60;
       pos = samplePath(P, f.s, new THREE.Vector3()).addScaledVector(up, 1.35);
       look = samplePath(P, f.s + 60, new THREE.Vector3()).addScaledVector(up, 4.5);
