@@ -24,7 +24,9 @@ export const BRIDGE_SPECS = {
     { labelZh: "中央日晷拱形观景框", labelEn: "Central Sundial Arch Height", value: "高 ~24.3 m（跨度 ~55 m · 33 根拉索锚固于两侧护板）" },
     { labelZh: "覆土 DXBIKE 驿站与坡道", labelEn: "Earth-Sheltered DXBIKE & Ramp", value: "下沉圆形广场 + S形下行坡道 + 7层沙丘绿地" },
     { labelZh: "真实现场城市地标坐标", labelEn: "True Context Alignment", value: "哈利法塔 828m（北 2.74 km · 东 0.27 km）· 迪拜运河 (北1.4km)" },
-    { labelZh: "拱与护板一体化", labelEn: "Integrated Arch & Parapet", value: "拱壳由两侧 1.1 m 白色实体护板连续生长而出，斜跨桥面 ~51 m，拱顶距路面 ~20 m" }
+    { labelZh: "拱与护板一体化", labelEn: "Integrated Arch & Parapet", value: "拱壳由两侧 1.1 m 白色实体护板连续生长而出，斜跨桥面 ~51 m，拱顶距路面 ~20 m" },
+    { labelZh: "两端城市衔接（卫星影像核验）", labelEn: "City Links at Both Ends (Satellite-Verified)", value: "坡道落地后接入 RTA 红色双向自行车道 3.0 m + 2.2 m 人行道：东南侧沿住区边缘向东北/西南延伸，西北侧沿 E44 匝道向东北延伸" },
+    { labelZh: "E44 实际线形", labelEn: "E44 True Alignment", value: "按 OSM 与卫星影像实测中线建模，桥位两侧各 ~1.7 km：东北端向东弯，西南端过立交后向南弯" }
   ]
 };
 
@@ -174,6 +176,14 @@ export const RENDERS = [
     titleZh: "Blender 渲染 · 落日俯瞰主跨与日晷拱", titleEn: "Blender Render · Sunset over the Main Span & Arch",
     descZh: "从东翼上空回望：一体化拱壳跨越 22 车道高速，西翼窗花遮阳罩在落日中透光。",
     descEn: "Looking back from the east wing: the integrated arch spans 22 lanes while the west mashrabiya canopy glows at sunset."
+  },
+  {
+    id: "v6_08_under_arch_cables", group: "blender",
+    file: "./assets/renders/v6_08_under_arch_cables.jpg", thumb: "./assets/renders/thumbs/v6_08_under_arch_cables.jpg",
+    slide: "Blender Cycles · V10",
+    titleZh: "Blender 渲染 · 拱下步行视角（拉索锚于两侧护板）", titleEn: "Blender Render · Under the Arch (Cables on Both Parapets)",
+    descZh: "33 根拉索全部锚固在两侧护板顶部，桥面人行与骑行通道完全无遮挡。",
+    descEn: "All 33 cables land on the tops of both parapets, keeping the walking and cycling lanes completely clear."
   },
   {
     id: "ppt_site_aerial", group: "site",

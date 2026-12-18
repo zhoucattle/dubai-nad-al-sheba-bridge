@@ -7,10 +7,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist } from "./people.js?v=11";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=11";
-import { BridgeUI } from "./ui.js?v=11";
-import { DubaiAmbientAudio } from "./audio.js?v=11";
+import { makePedestrian, makeCyclist } from "./people.js?v=12";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=12";
+import { BridgeUI } from "./ui.js?v=12";
+import { DubaiAmbientAudio } from "./audio.js?v=12";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -380,14 +380,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=11")
+    fetch("./assets/models/bridge_paths.json?v=12")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=11",
+      "./assets/models/sundial_bridge.glb?v=12",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
