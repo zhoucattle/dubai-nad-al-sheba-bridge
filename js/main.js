@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=57";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=57";
-import { BridgeUI } from "./ui.js?v=57";
-import { buildTraffic } from "./vehicles.js?v=57";
-import { DubaiAmbientAudio } from "./audio.js?v=57";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=58";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=58";
+import { BridgeUI } from "./ui.js?v=58";
+import { buildTraffic } from "./vehicles.js?v=58";
+import { DubaiAmbientAudio } from "./audio.js?v=58";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=57")
+    fetch("./assets/models/bridge_paths.json?v=58")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=57",
+      "./assets/models/sundial_bridge.glb?v=58",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -1152,8 +1152,18 @@ float sideReach() {
       this.driveSunKey = key;
       const d = this.sunFrameDir(this.currentMoodId);
       const hump = new THREE.Vector3(-13.3, sunset ? 14.6 : 15.4, -11.0);
-      this.driveSun.position.copy(hump).addScaledVector(d, 140);
-      this.driveSun.scale.setScalar(sunset ? 46 : 40);
+      if (sunset) {
+        this.driveSun.position.copy(hump).addScaledVector(d, 140);
+        this.driveSun.scale.setScalar(46);
+      } else {
+        // V23: the morning sun sits higher, far out in the sky, so the skyline towers pass in front of it
+        const dd = d.clone();
+        dd.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.dawnSunAz ?? -9));
+        const el = THREE.MathUtils.degToRad(this.dawnSunEl ?? 5);
+        dd.y = 0; dd.normalize(); dd.multiplyScalar(Math.cos(el)); dd.y = Math.sin(el);
+        this.driveSun.position.copy(hump).addScaledVector(dd, 2600);
+        this.driveSun.scale.setScalar(310);
+      }
       this.driveSun.material.color.set(sunset ? 0xffc9a0 : 0xfff0dc);
       this.driveSun.material.opacity = sunset ? 0.95 : 0.8;
     }
