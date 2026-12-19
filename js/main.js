@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=64";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=64";
-import { BridgeUI } from "./ui.js?v=64";
-import { buildTraffic } from "./vehicles.js?v=64";
-import { DubaiAmbientAudio } from "./audio.js?v=64";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=72";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=72";
+import { BridgeUI } from "./ui.js?v=72";
+import { buildTraffic } from "./vehicles.js?v=72";
+import { DubaiAmbientAudio } from "./audio.js?v=72";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=64")
+    fetch("./assets/models/bridge_paths.json?v=72")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=64",
+      "./assets/models/sundial_bridge.glb?v=72",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -502,6 +502,51 @@ vec4 triSample(sampler2D t) {
     };
     mat.customProgramCacheKey = () => "triplanar" + scale;
     mat.needsUpdate = true;
+  }
+
+  // V23c: the east panel's bottom edge is scalloped, which read as broken. Below a smooth line (the upper
+  // envelope of that edge, baked in east_rim.json) the panel is drawn as a solid white parapet, like the
+  // hull rim that hides the west panel's bottom.
+  applyEastRim(mat) {
+    const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
+      uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
+    this.eastRimU = U;
+    fetch("./assets/models/east_rim.json?v=72").then((r) => r.json()).then((g) => {
+      const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
+      t.needsUpdate = true;
+      U.uRimTex.value = t;
+      U.uRimBox.value.set(g.x0, g.y0, g.cell, 1);
+      U.uRimN.value.set(g.nx, g.ny);
+    }).catch(() => {});
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+uniform sampler2D uRimTex; uniform vec4 uRimBox; uniform vec2 uRimN; uniform vec3 uRimCol; uniform vec2 uRimMR;
+float rimZ(vec2 b) {
+  vec2 g = (b - uRimBox.xy) / uRimBox.z;
+  vec2 i0 = clamp(floor(g), vec2(0.0), uRimN - 2.0);
+  vec2 f = clamp(g - i0, 0.0, 1.0);
+  float a = texelFetch(uRimTex, ivec2(i0), 0).r, c = texelFetch(uRimTex, ivec2(i0) + ivec2(1, 0), 0).r;
+  float d = texelFetch(uRimTex, ivec2(i0) + ivec2(0, 1), 0).r, e = texelFetch(uRimTex, ivec2(i0) + ivec2(1, 1), 0).r;
+  if (min(min(a, c), min(d, e)) < -900.0) return -999.0;
+  return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
+}`)
+        .replace("#include <alphatest_fragment>", `float rimSolid = 0.0;
+if (uRimBox.w > 0.5) {
+  vec2 bxy = vec2(vTriPos.x, -vTriPos.z);
+  if (vTriPos.y < rimZ(bxy)) rimSolid = 1.0;
+}
+if (rimSolid > 0.5) { diffuseColor = vec4(uRimCol, 1.0); }
+#include <alphatest_fragment>`)
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (rimSolid > 0.5) metalnessFactor = uRimMR.x;")
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (rimSolid > 0.5) roughnessFactor = uRimMR.y;")
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif (rimSolid > 0.5) totalEmissiveRadiance *= 0.0;");
+    };
+    const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
+    mat.customProgramCacheKey = () => pk() + "|eastrim";
   }
 
   // V19 · night side-lighting like the renderings: everything west of the arch reads cyan,
@@ -753,6 +798,7 @@ float sideReach() {
         mat.side = THREE.DoubleSide;
         mat.emissive = new THREE.Color(0xff8420);
         mat.emissiveIntensity = 0.52;
+        this.applyEastRim(mat);
         mat.needsUpdate = true;
         this.groups.canopyEast.push(mat);
       } else if (mName.includes("Mat_Brushed_Steel")) {
@@ -1513,6 +1559,11 @@ float sideReach() {
     if (this.follow) this.updateFollow(dt);
     else this.controls.update();
     this.updateDriveSun();
+    if (this.eastRimU && this.groups.shell[0]) {
+      const sm = this.groups.shell[0];
+      this.eastRimU.uRimCol.value.copy(sm.color);
+      this.eastRimU.uRimMR.value.set(sm.metalness, sm.roughness);
+    }
     if (this.bandPix) {
       const hpx = this.renderer.domElement.height || 1;
       this.bandPix.value = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / hpx;
