@@ -6,8 +6,8 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=49";
-import { ICONS } from "./icons.js?v=49";
+} from "./data.js?v=53";
+import { ICONS } from "./icons.js?v=53";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
