@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=59";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=59";
-import { BridgeUI } from "./ui.js?v=59";
-import { buildTraffic } from "./vehicles.js?v=59";
-import { DubaiAmbientAudio } from "./audio.js?v=59";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=64";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=64";
+import { BridgeUI } from "./ui.js?v=64";
+import { buildTraffic } from "./vehicles.js?v=64";
+import { DubaiAmbientAudio } from "./audio.js?v=64";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=59")
+    fetch("./assets/models/bridge_paths.json?v=64")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=59",
+      "./assets/models/sundial_bridge.glb?v=64",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -640,7 +640,7 @@ float sideReach() {
     const taken = [];
     // west steps sit under the west canopy; the east grandstand faces the park
     const zones = [
-      { lx0: 66, lx1: 118, n: 40 }
+      { lx0: 66, lx1: 118, n: 12 }
     ];
     for (const z of zones) {
       let tries = 0, placed = 0;
@@ -968,7 +968,7 @@ float sideReach() {
     this.cycleCurves = curves.map((c) => c.curve);
     // V9: articulated road cyclists (spoked wheels, IK legs on the cranks)
     curves.forEach(({ curve, color }) => {
-      const n = 8;
+      const n = 4; // V23: Dubai prefers calm, uncrowded scenes
       for (let i = 0; i < n; i++) {
         const rig = makeCyclist(color);
         this.scene.add(rig.group);
@@ -988,7 +988,7 @@ float sideReach() {
       const o = new THREE.Vector3(...df.origin);
       const ax = new THREE.Vector3(...df.axis).normalize();
       const lat = new THREE.Vector3(...df.lateral).normalize();
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 6; i++) {
         const side = i % 2 === 0 ? df.nLeft + 0.75 : df.nLeft + 1.45;
         const dir = i % 3 === 0 ? -1 : 1;
         this.walkerAgents.push({
@@ -999,8 +999,8 @@ float sideReach() {
     }
     if (paths.branchRampPath && paths.branchRampPath.length > 3) {
       const rampCurve = buildCurve(paths.branchRampPath);
-      for (let i = 0; i < 6; i++) {
-        this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: rampCurve, u: i / 6, dir: i % 2 === 0 ? 1 : -1, speed: rnd(0.008, 0.012), phase: Math.random() * 6 });
+      for (let i = 0; i < 2; i++) {
+        this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: rampCurve, u: i / 2, dir: i % 2 === 0 ? 1 : -1, speed: rnd(0.008, 0.012), phase: Math.random() * 6 });
       }
     }
 
@@ -1009,13 +1009,13 @@ float sideReach() {
       if (!link.track || link.track.length < 3) return;
       const tc = buildCurve(link.track);
       const wc = buildCurve(link.walk);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 2; i++) {
         const rig = makeCyclist(0xffffff, Math.random() < 0.6 ? "city" : "road");
         this.scene.add(rig.group);
         // two-way track: alternate directions, keep to the right-hand half
         this.cyclistAgents.push({ mesh: rig.group, rig, curve: tc, u: Math.random(), mps: rnd(4.5, 7.5) * (i % 2 ? -1 : 1), lane: i % 2 ? -0.75 : 0.75, phase: Math.random() * 6 });
       }
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 2; i++) {
         const len = wc.getLength();
         this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: wc, u: Math.random(), dir: i % 2 ? -1 : 1, speed: rnd(1.0, 1.45) / len, mps: 1.2, phase: Math.random() * 6 });
       }
@@ -1029,8 +1029,8 @@ float sideReach() {
     };
     this.plazaAgents = [];
     // a few standing / chatting groups
-    for (let g = 0; g < 6; g++) {
-      const c = inLawn(), n = 2 + Math.floor(Math.random() * 3);
+    for (let g = 0; g < 2; g++) {
+      const c = inLawn(), n = 2 + Math.floor(Math.random() * 2);
       for (let k = 0; k < n; k++) {
         const ang = (k / n) * Math.PI * 2 + Math.random() * 0.4;
         const m = makePerson(0.5);
@@ -1040,7 +1040,7 @@ float sideReach() {
       }
     }
     // strollers that wander between points on the lawn and pause
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 4; i++) {
       const m = makePerson(0.5);
       m.position.copy(inLawn());
       this.plazaAgents.push({ mesh: m, target: inLawn(), mps: rnd(0.7, 1.15), idle: rnd(0, 4), phase: Math.random() * 6 });
