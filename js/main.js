@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=43";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=43";
-import { BridgeUI } from "./ui.js?v=43";
-import { buildTraffic } from "./vehicles.js?v=43";
-import { DubaiAmbientAudio } from "./audio.js?v=43";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=49";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=49";
+import { BridgeUI } from "./ui.js?v=49";
+import { buildTraffic } from "./vehicles.js?v=49";
+import { DubaiAmbientAudio } from "./audio.js?v=49";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -168,6 +168,8 @@ class SundialBridgeApp {
       uHorizonColor: { value: new THREE.Color(mood.skyHorizon) },
       uSunDir: { value: new THREE.Vector3(...mood.sunPos).normalize() },
       uSunGlow: { value: 0.14 },
+      uDiscDir: { value: new THREE.Vector3(0, 0.05, -1) },
+      uDisc: { value: 0.0 },
       uCityGlow: { value: 1.0 }
     };
 
@@ -190,6 +192,8 @@ class SundialBridgeApp {
         uniform vec3 uSunDir;
         uniform float uSunGlow;
         uniform float uCityGlow;
+        uniform vec3 uDiscDir;
+        uniform float uDisc;
         varying vec3 vWorldPos;
         void main() {
           vec3 dir = normalize(vWorldPos);
@@ -201,7 +205,12 @@ class SundialBridgeApp {
           col += vec3(0.95, 0.56, 0.24) * northArc * lowBand * uCityGlow * 0.26;
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
           col += vec3(1.0, 0.68, 0.35) * pow(sunDot, 26.0) * uSunGlow;
-          col += vec3(1.0, 0.85, 0.65) * pow(sunDot, 200.0) * uSunGlow * 1.4;
+          col += vec3(1.0, 0.85, 0.65) * pow(sunDot, 200.0) * uSunGlow * 0.5;
+          // V22: small, soft sun disc (sunset / dawn), framed inside the arch from the drive view
+          float ang = acos(clamp(dot(dir, normalize(uDiscDir)), -1.0, 1.0));
+          float disc = 1.0 - smoothstep(0.0085, 0.0115, ang);
+          col = mix(col, vec3(1.0, 0.84, 0.6) * 1.18, disc * uDisc);
+          col += vec3(1.0, 0.6, 0.3) * exp(-ang * 55.0) * 0.32 * uDisc;
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -437,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=43")
+    fetch("./assets/models/bridge_paths.json?v=49")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=43",
+      "./assets/models/sundial_bridge.glb?v=49",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -1011,9 +1020,9 @@ float sideReach() {
     this.flyAnim = null;
     this.setAutoRotate(false, true);
     if (kind === "drive" && this.highwayLanes?.length) {
-      const nb = this.highwayLanes.filter((l) => l.northbound);
-      const lane = nb[Math.min(3, nb.length - 1)];
-      this.follow = { kind, lane, s: lane.path.len / 2 - 170, speed: 17, s0: lane.path.len / 2 - 190, s1: lane.path.len / 2 + 160 };
+      const lane = this.driveLane(this.currentMoodId);
+      // V22: start further back so the whole bridge reads, loop the approach
+      this.follow = { kind, lane, s: lane.path.len / 2 - 215, speed: 17, s0: lane.path.len / 2 - 235, s1: lane.path.len / 2 + 160 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
       this.follow = { kind, agent: this.cyclistAgents[1] };
     } else if (kind === "walk") {
@@ -1029,6 +1038,66 @@ float sideReach() {
     this.camera.near = 0.3;
     this.camera.fov = 58;
     this.camera.updateProjectionMatrix();
+  }
+
+  // V22: sunset looks the other way down the E44 (towards the setting sun); other moods northbound
+  driveLane(moodId) {
+    const want = moodId !== "sunset";
+    const ls = this.highwayLanes.filter((l) => l.northbound === want);
+    return ls[Math.min(3, ls.length - 1)];
+  }
+
+  // direction from an early point of the drive to the middle of the arch's raised hump
+  sunFrameDir(moodId) {
+    if (!this.highwayLanes?.length) return null;
+    const lane = this.driveLane(moodId);
+    const P = lane.path;
+    const cam = samplePath(P, P.len / 2 - 175, new THREE.Vector3());
+    cam.y += 1.35;
+    const hump = new THREE.Vector3(-13.3, moodId === "sunset" ? 14.6 : 15.4, -11.0);
+    return hump.sub(cam).normalize();
+  }
+
+  // V22: in the drive view the sun is a soft billboard placed just behind the arch, on the line from the
+  // driver to the middle of the raised hump, so it stays framed inside the arch in front of the skyline
+  updateDriveSun() {
+    const on = this.follow?.kind === "drive" && (this.currentMoodId === "sunset" || this.currentMoodId === "sunrise");
+    if (this.skyUniforms) this.skyUniforms.uDisc.value = on ? 0 : this.skyDiscBase || 0;
+    if (!on) {
+      if (this.driveSun) this.driveSun.visible = false;
+      return;
+    }
+    if (!this.driveSun) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 256;
+      const g = c.getContext("2d");
+      const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+      gr.addColorStop(0.0, "rgba(255,250,236,1)");
+      gr.addColorStop(0.13, "rgba(255,240,205,1)");
+      gr.addColorStop(0.17, "rgba(255,196,120,0.55)");
+      gr.addColorStop(0.34, "rgba(255,150,70,0.16)");
+      gr.addColorStop(1.0, "rgba(255,120,40,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 256, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+      this.driveSun = new THREE.Sprite(mat);
+      this.driveSun.renderOrder = -1;
+      this.scene.add(this.driveSun);
+    }
+    const sunset = this.currentMoodId === "sunset";
+    const key = this.currentMoodId + (this.follow.lane?.northbound ? "n" : "s");
+    if (this.driveSunKey !== key) {
+      this.driveSunKey = key;
+      const d = this.sunFrameDir(this.currentMoodId);
+      const hump = new THREE.Vector3(-13.3, sunset ? 14.6 : 15.4, -11.0);
+      this.driveSun.position.copy(hump).addScaledVector(d, 140);
+      this.driveSun.scale.setScalar(sunset ? 46 : 40);
+      this.driveSun.material.color.set(sunset ? 0xffc9a0 : 0xfff0dc);
+      this.driveSun.material.opacity = sunset ? 0.95 : 0.8;
+    }
+    this.driveSun.visible = true;
   }
 
   stopFollow() {
@@ -1079,7 +1148,22 @@ float sideReach() {
     this.skyUniforms.uMidColor.value.set(m.skyMid);
     this.skyUniforms.uHorizonColor.value.set(m.skyHorizon);
     this.skyUniforms.uSunDir.value.set(...m.sunPos).normalize();
+    this.skyUniforms.uDisc.value = 0;
+    this.skyDiscBase = 0;
+    if (moodId === "sunset" || moodId === "sunrise") {
+      const d = this.sunFrameDir(moodId);
+      if (d) {
+        this.skyUniforms.uDiscDir.value.copy(d);
+        this.skyUniforms.uSunDir.value.copy(d);
+        this.skyUniforms.uDisc.value = 1;
+        this.skyDiscBase = 1;
+      }
+    }
+    if (this.follow?.kind === "drive" && this.follow.lane !== this.driveLane(moodId)) {
+      requestAnimationFrame(() => this.startFollow("drive"));
+    }
     this.skyUniforms.uSunGlow.value = moodId === "night" || moodId === "maquette" ? 0.14 : 0.88;
+    if (this.skyDiscBase) this.skyUniforms.uSunGlow.value = 0.34; // V22: soft glow only, the sun itself stays small
     this.skyUniforms.uCityGlow.value = moodId === "night" ? 1.0 : 0.0;
 
     this.scene.fog.color.set(m.fogColor);
@@ -1358,6 +1442,7 @@ float sideReach() {
 
     if (this.follow) this.updateFollow(dt);
     else this.controls.update();
+    this.updateDriveSun();
     this.ui.updateProjections(this.camera, window.innerWidth, window.innerHeight);
     this.composer.render();
   }
