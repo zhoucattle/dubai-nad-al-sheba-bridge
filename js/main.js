@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=75";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=75";
-import { BridgeUI } from "./ui.js?v=75";
-import { buildTraffic } from "./vehicles.js?v=75";
-import { DubaiAmbientAudio } from "./audio.js?v=75";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=76";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=76";
+import { BridgeUI } from "./ui.js?v=76";
+import { buildTraffic } from "./vehicles.js?v=76";
+import { DubaiAmbientAudio } from "./audio.js?v=76";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=75")
+    fetch("./assets/models/bridge_paths.json?v=76")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=75",
+      "./assets/models/sundial_bridge.glb?v=76",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -511,7 +511,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=75").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=76").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -798,7 +798,7 @@ float sideReach() {
         mat.side = THREE.DoubleSide;
         mat.emissive = new THREE.Color(0xff8420);
         mat.emissiveIntensity = 0.52;
-        this.applyEastRim(mat);
+        // V23f: the user wants mashrabiya all the way down to the straight line, so no solid rim band
         mat.needsUpdate = true;
         this.groups.canopyEast.push(mat);
       } else if (mName.includes("Mat_Brushed_Steel")) {
