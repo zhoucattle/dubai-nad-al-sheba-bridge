@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=58";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=58";
-import { BridgeUI } from "./ui.js?v=58";
-import { buildTraffic } from "./vehicles.js?v=58";
-import { DubaiAmbientAudio } from "./audio.js?v=58";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=59";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=59";
+import { BridgeUI } from "./ui.js?v=59";
+import { buildTraffic } from "./vehicles.js?v=59";
+import { DubaiAmbientAudio } from "./audio.js?v=59";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=58")
+    fetch("./assets/models/bridge_paths.json?v=59")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=58",
+      "./assets/models/sundial_bridge.glb?v=59",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -1158,8 +1158,8 @@ float sideReach() {
       } else {
         // V23: the morning sun sits higher, far out in the sky, so the skyline towers pass in front of it
         const dd = d.clone();
-        dd.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.dawnSunAz ?? -9));
-        const el = THREE.MathUtils.degToRad(this.dawnSunEl ?? 5);
+        dd.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.dawnSunAz ?? -6));
+        const el = THREE.MathUtils.degToRad(this.dawnSunEl ?? 10);
         dd.y = 0; dd.normalize(); dd.multiplyScalar(Math.cos(el)); dd.y = Math.sin(el);
         this.driveSun.position.copy(hump).addScaledVector(dd, 2600);
         this.driveSun.scale.setScalar(310);
