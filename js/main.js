@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=37";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=37";
-import { BridgeUI } from "./ui.js?v=37";
-import { buildTraffic } from "./vehicles.js?v=37";
-import { DubaiAmbientAudio } from "./audio.js?v=37";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=39";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=39";
+import { BridgeUI } from "./ui.js?v=39";
+import { buildTraffic } from "./vehicles.js?v=39";
+import { DubaiAmbientAudio } from "./audio.js?v=39";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -437,14 +437,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=37")
+    fetch("./assets/models/bridge_paths.json?v=39")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=37",
+      "./assets/models/sundial_bridge.glb?v=39",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -664,6 +664,7 @@ float sideReach() {
         mat.roughness = 0.38;
         this.applyTriplanar(mat, 1 / 3.3);
         mat.alphaTest = 0.42;
+        mat.alphaToCoverage = true; // V21: soft MSAA edges on the perforations, no sparkle at distance
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
         mat.emissive = new THREE.Color(0x1f86ff);
@@ -678,6 +679,7 @@ float sideReach() {
         mat.roughness = 0.38;
         this.applyTriplanar(mat, 1 / 3.3);
         mat.alphaTest = 0.42;
+        mat.alphaToCoverage = true; // V21: soft MSAA edges on the perforations, no sparkle at distance
         mat.transparent = false;
         mat.side = THREE.DoubleSide;
         mat.emissive = new THREE.Color(0xff8420);
@@ -1338,8 +1340,9 @@ float sideReach() {
     // Blue-Hour Breathing Night Pulse Glow
     if (this.currentMoodId === "night") {
       const base = MOOD_PRESETS.night.ledIntensity;
-      const waveA = base * (0.94 + 0.07 * Math.sin(elapsed * 1.4));
-      const waveB = base * (0.94 + 0.07 * Math.sin(elapsed * 1.4 + Math.PI * 0.6));
+      // V21: steady light (the breathing pulse read as flicker from the drive view)
+      const waveA = base;
+      const waveB = base;
       this.groups.ledCyan.forEach((m) => (m.emissiveIntensity = waveA));
       this.groups.ledGold.forEach((m) => (m.emissiveIntensity = waveB));
       this.groups.ledArch.forEach((m) => (m.emissiveIntensity = (waveA + waveB) * 0.42));
