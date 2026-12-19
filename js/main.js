@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=39";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=39";
-import { BridgeUI } from "./ui.js?v=39";
-import { buildTraffic } from "./vehicles.js?v=39";
-import { DubaiAmbientAudio } from "./audio.js?v=39";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=42";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=42";
+import { BridgeUI } from "./ui.js?v=42";
+import { buildTraffic } from "./vehicles.js?v=42";
+import { DubaiAmbientAudio } from "./audio.js?v=42";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -437,14 +437,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=39")
+    fetch("./assets/models/bridge_paths.json?v=42")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=39",
+      "./assets/models/sundial_bridge.glb?v=42",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -735,6 +735,14 @@ float sideReach() {
         obj.castShadow = false;
         obj.receiveShadow = false;
         this.groups.ledLines.push(mat);
+      } else if (mName.includes("Mat_LED_Letter_White")) {
+        // V21: white outline on the DXBIKE letters
+        mat.color.set(0xffffff);
+        mat.emissive = new THREE.Color(0xeef6ff);
+        mat.emissiveIntensity = 2.6;
+        mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
       } else if (mName.includes("Mat_LED_Cyan")) {
         mat.color.set(0x38e8ff);
         mat.emissive = new THREE.Color(0x24d4ff);
