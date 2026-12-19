@@ -425,6 +425,32 @@ export function makePedestrian(opts = {}) {
       torso.rotation.x = 0.04;
       head.rotation.y = -Math.sin(phase) * 0.06 * a;
       head.rotation.x = phoneArm ? 0.35 : 0;
+    },
+    // V20: seated on a step edge (pelvis on the tread, shins hanging over the nosing), chatting.
+    // t = seconds; look = head yaw towards the person they talk to; talk = 0..1 gesture amount
+    sit(t, look = 0, talk = 0.5, seed = 0) {
+      const lean = 0.12 + 0.05 * Math.sin(seed * 3.1);
+      body.position.y = 0.12 * s;
+      body.rotation.z = 0;
+      torso.rotation.x = lean;
+      torso.rotation.y = look * 0.35;
+      for (let k = 0; k < 2; k++) {
+        const spread = (k ? 1 : -1) * (0.06 + 0.04 * Math.sin(seed + k));
+        legs[k].hip.rotation.set(-1.45 - 0.08 * Math.sin(seed * 2 + k), 0, spread);
+        legs[k].kn.rotation.x = 1.38 + 0.18 * Math.sin(seed * 5 + k * 2.3);
+        legs[k].an.rotation.x = -0.15;
+        const g = talk * Math.max(0, Math.sin(t * 1.7 + seed * 4 + k)) ** 3;
+        if (arms[k] === phoneArm) {
+          arms[k].sh.rotation.x = -0.55;
+          arms[k].el.rotation.x = -1.3;
+        } else {
+          // forearms resting on the thighs, one hand now and then lifting as they talk
+          arms[k].sh.rotation.x = -0.55 - g * 0.5;
+          arms[k].el.rotation.x = -0.75 - g * 0.65;
+        }
+      }
+      head.rotation.y = look * 0.65 + Math.sin(t * 0.6 + seed) * 0.12;
+      head.rotation.x = phoneArm ? 0.4 : -0.05 + Math.sin(t * 2.3 + seed * 7) * 0.04 * talk;
     }
   };
 }

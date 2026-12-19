@@ -12,6 +12,8 @@ export const ICONS = {
   masterplan: svg('<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'),
   highway: svg('<path d="M9 3L5 21M15 3l4 18"/><path d="M12 4v2.5M12 10v3M12 16.5V20"/>'),
   mashrabiya: svg('<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12 4l4 4-4 4-4-4zM12 12l4 4-4 4-4-4zM4 12l4-4M20 12l-4-4M4 12l4 4M20 12l-4 4"/>'),
+  west_view: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5L9 12l6.5 3.5"/><path d="M9 12h-4"/>'),
+  east_view: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 8.5L15 12l-6.5 3.5"/><path d="M15 12h4"/>'),
   east_plaza: svg('<path d="M3 20h18M5 20v-3h14v3M7 17v-3h10v3M9 14v-3h6v3"/><circle cx="18.5" cy="5.5" r="2"/>'),
   dxbike: svg('<path d="M3 13a9 9 0 0 1 18 0"/><path d="M3 13h18v2H3z"/><circle cx="8" cy="18.5" r="2"/><circle cx="16" cy="18.5" r="2"/><path d="M8 18.5l2.5-3.5h3L16 18.5"/>'),
   // moods

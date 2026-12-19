@@ -338,8 +338,9 @@ export const CAMERA_PRESETS = [
   { id: "skyline", labelZh: "天际夜景", labelEn: "Skyline", pos: [-120, 58, 240], target: ARCH_PIVOT },
   { id: "masterplan", labelZh: "城市总图", labelEn: "Urban Plan", pos: [-1350, 1050, 1500], target: ARCH_PIVOT },
   { id: "highway", labelZh: "高速仰视", labelEn: "E44 Vista", pos: rotLocal(-30, -150, 6.5), target: ARCH_PIVOT },
-  { id: "mashrabiya", labelZh: "窗花特写", labelEn: "Mashrabiya", pos: frameFrom(rotLocal(-42, 12, 10.5), 34, 9), target: ARCH_PIVOT },
-  { id: "east_plaza", labelZh: "东侧看台", labelEn: "East Plaza", pos: frameFrom(rotLocal(76, -8, 9.5), 42, 12), target: ARCH_PIVOT },
+  { id: "west_view", labelZh: "西侧视角", labelEn: "West View", pos: rotLocal(-150, 95, 66), target: rotLocal(-45, -5, 0) },
+  { id: "east_view", labelZh: "东侧视角", labelEn: "East View", pos: rotLocal(190, -60, 66), target: rotLocal(45, -24, 0) },
+  { id: "mashrabiya", labelZh: "窗花特写", labelEn: "Mashrabiya", pos: rotLocal(78.3, 12.7, 12.8), target: rotLocal(91.7, 21.1, 10.2) },
   { id: "dxbike", labelZh: "DXBIKE驿站", labelEn: "DXBIKE Hub", pos: [-14, 32, 88], target: [50, 3, 74] }
 ];
 

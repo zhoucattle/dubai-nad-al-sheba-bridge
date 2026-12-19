@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=34";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=34";
-import { BridgeUI } from "./ui.js?v=34";
-import { buildTraffic } from "./vehicles.js?v=34";
-import { DubaiAmbientAudio } from "./audio.js?v=34";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=37";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=37";
+import { BridgeUI } from "./ui.js?v=37";
+import { buildTraffic } from "./vehicles.js?v=37";
+import { DubaiAmbientAudio } from "./audio.js?v=37";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -292,7 +292,11 @@ class SundialBridgeApp {
   initPostProcessing() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.composer = new EffectComposer(this.renderer);
+    // V20: multisampled render target. Without it the composer drops the canvas MSAA, so the thin
+    // light lines (sub-pixel at distance) shimmer and flash as the camera moves in the drive view.
+    const pr = this.renderer.getPixelRatio();
+    const rt = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
     this.bloomPass = new UnrealBloomPass(
@@ -433,19 +437,20 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=34")
+    fetch("./assets/models/bridge_paths.json?v=37")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=34",
+      "./assets/models/sundial_bridge.glb?v=37",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
+        try { this.initStepSitters(root); } catch (e) { console.warn("step sitters", e); }
         this.applyMood(this.currentMoodId);
         this.applyMaterialTheme(this.currentMaterialId);
 
@@ -537,6 +542,73 @@ float sideReach() {
     const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
     mat.customProgramCacheKey = () => pk() + "|side-" + mode + k;
     mat.needsUpdate = true;
+  }
+
+  // V20: people sitting on the seating steps under the mashrabiya canopies, chatting in small groups
+  initStepSitters(root) {
+    let led = null;
+    root.traverse((o) => { if (o.name === "V16_Step_Lights") led = o; });
+    if (!led) return;
+    root.updateMatrixWorld(true);
+    const pos = led.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    const levels = new Map(); // nosing height -> points
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(led.matrixWorld);
+      const key = Math.round(v.y * 100);
+      if (![872, 917, 962, 1007].includes(key)) continue;
+      if (!levels.has(key)) levels.set(key, []);
+      levels.get(key).push(v.clone());
+    }
+    const nearest = (arr, p) => {
+      let best = null, bd = 1e9;
+      for (const q of arr) { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; best = q; } }
+      return [best, Math.sqrt(bd)];
+    };
+    const rc = new THREE.Raycaster();
+    const keys = [872, 917, 962];
+    this.stepSitters = [];
+    const taken = [];
+    // west steps sit under the west canopy; the east grandstand faces the park
+    const zones = [
+      { lx0: 66, lx1: 118, n: 40 }
+    ];
+    for (const z of zones) {
+      let tries = 0, placed = 0;
+      while (placed < z.n && tries++ < 900) {
+        const key = keys[Math.floor(Math.random() * keys.length)];
+        const arr = levels.get(key); const up = levels.get(key + 45);
+        if (!arr || !up) continue;
+        const p = arr[Math.floor(Math.random() * arr.length)];
+        const lx = p.x * C41 + p.z * S41;
+        if (lx < z.lx0 || lx > z.lx1) continue;
+        const [q, dq] = nearest(up, p);
+        if (!q || dq < 0.25 || dq > 1.6) continue;
+        const dir = new THREE.Vector3(q.x - p.x, 0, q.z - p.z).normalize(); // towards the higher step
+        const seat = p.clone().addScaledVector(dir, 0.32);
+        if (taken.some((t) => t.distanceTo(seat) < 0.75)) continue;
+        rc.set(new THREE.Vector3(seat.x, p.y + 0.4, seat.z), new THREE.Vector3(0, -1, 0));
+        rc.far = 0.8;
+        const hit = rc.intersectObject(root, true).find((h) => !/LED/.test(h.object.material?.name || ""));
+        if (!hit || hit.point.y < p.y - 0.05) continue;
+        // a small group: 1-3 people side by side along the step
+        const side = new THREE.Vector3(-dir.z, 0, dir.x);
+        const g = Math.random() < 0.25 ? 1 : Math.random() < 0.6 ? 2 : 3;
+        for (let j = 0; j < g && placed < z.n; j++) {
+          const sp = new THREE.Vector3(seat.x, hit.point.y, seat.z).addScaledVector(side, (j - (g - 1) / 2) * 0.62);
+          if (taken.some((t) => t.distanceTo(sp) < 0.55)) continue;
+          taken.push(sp);
+          const rig = makePedestrian({ arab: z.lx0 < 0 ? 0.6 : 0.45 });
+          rig.group.position.copy(sp);
+          rig.group.lookAt(sp.x - dir.x, sp.y, sp.z - dir.z); // face down the steps
+          this.scene.add(rig.group);
+          const look = g === 1 ? 0 : j === 0 ? 1 : j === g - 1 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+          this.stepSitters.push({ rig, look, talk: g > 1 ? 0.6 + Math.random() * 0.4 : 0.15, seed: Math.random() * 10 });
+          placed++;
+        }
+      }
+    }
+    this.stepSitters.forEach((st) => st.rig.sit(0, st.look, st.talk, st.seed));
   }
 
   bindModelMaterials(root, tex) {
@@ -656,6 +728,8 @@ float sideReach() {
         this.applySideGlow(mat, "tint");
         mat.emissiveIntensity = 2.6;
         mat.side = THREE.DoubleSide;
+        // V20: the lines sit flush on the shell; pull them forward in depth so they never z-fight (flicker)
+        mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
         obj.castShadow = false;
         obj.receiveShadow = false;
         this.groups.ledLines.push(mat);
@@ -1236,6 +1310,8 @@ float sideReach() {
         wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
       }
     }
+
+    for (const st of this.stepSitters || []) st.rig.sit(elapsed, st.look, st.talk, st.seed);
 
     // DXBIKE court strollers
     for (const pa of this.plazaAgents || []) {
