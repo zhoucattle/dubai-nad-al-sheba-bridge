@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=55";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=55";
-import { BridgeUI } from "./ui.js?v=55";
-import { buildTraffic } from "./vehicles.js?v=55";
-import { DubaiAmbientAudio } from "./audio.js?v=55";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=57";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=57";
+import { BridgeUI } from "./ui.js?v=57";
+import { buildTraffic } from "./vehicles.js?v=57";
+import { DubaiAmbientAudio } from "./audio.js?v=57";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,20 +446,21 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=55")
+    fetch("./assets/models/bridge_paths.json?v=57")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=55",
+      "./assets/models/sundial_bridge.glb?v=57",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         try { this.initStepSitters(root); } catch (e) { console.warn("step sitters", e); }
+        try { this.widenDistantBands(root); } catch (e) { console.warn("band widen", e); }
         this.applyMood(this.currentMoodId);
         this.applyMaterialTheme(this.currentMaterialId);
 
@@ -551,6 +552,65 @@ float sideReach() {
     const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
     mat.customProgramCacheKey = () => pk() + "|side-" + mode + k;
     mat.needsUpdate = true;
+  }
+
+  // V22: the parapet light bands are only 4-5 cm tall. From the E44 they shrink below one pixel and
+  // shimmer as the car moves. Grow each band vertically to at least ~1.5 px and dim it by the same
+  // factor, so far away it keeps the same colour and brightness but no longer aliases; up close it is
+  // unchanged.
+  widenDistantBands(root) {
+    this.bandPix = { value: 0.001 };
+    const cache = new Map();
+    root.traverse((o) => {
+      if (!o.isMesh || !/LED_Band/.test(o.name)) return;
+      const g = o.geometry;
+      const pos = g.attributes.position;
+      const idx = g.index ? g.index.array : null;
+      const nv = pos.count;
+      const side = new Float32Array(nv), half = new Float32Array(nv);
+      const tri = idx ? idx.length / 3 : nv / 3;
+      for (let t = 0; t < tri; t++) {
+        const ii = [0, 1, 2].map((j) => (idx ? idx[t * 3 + j] : t * 3 + j));
+        const ys = ii.map((i) => pos.getY(i));
+        const lo = Math.min(...ys), hi = Math.max(...ys);
+        const mid = (lo + hi) / 2;
+        for (const i of ii) {
+          side[i] = pos.getY(i) >= mid ? 1 : -1;
+          half[i] = Math.max(half[i], (hi - lo) / 2);
+        }
+      }
+      g.setAttribute("aBandSide", new THREE.BufferAttribute(side, 1));
+      g.setAttribute("aBandHalf", new THREE.BufferAttribute(half, 1));
+      const orig = o.material;
+      let m = cache.get(orig);
+      if (!m) {
+        m = orig.clone();
+        const prev = orig.onBeforeCompile;
+        const U = this.bandPix;
+        m.onBeforeCompile = (sh, r) => {
+          if (prev) prev(sh, r);
+          sh.uniforms.uBandPix = U;
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nattribute float aBandSide;\nattribute float aBandHalf;\nuniform float uBandPix;\nvarying float vBandK;")
+            .replace("#include <begin_vertex>", `#include <begin_vertex>
+{
+  vec3 wpB = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  float pixW = length(cameraPosition - wpB) * uBandPix;
+  float want = max(aBandHalf, pixW * 0.8);
+  transformed.y += aBandSide * (want - aBandHalf);
+  vBandK = aBandHalf / max(want, 1e-4);
+}`);
+          sh.fragmentShader = sh.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying float vBandK;")
+            .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb *= vBandK;");
+        };
+        const pk = orig.customProgramCacheKey ? orig.customProgramCacheKey.bind(orig) : () => "";
+        m.customProgramCacheKey = () => pk() + "|bandwiden";
+        cache.set(orig, m);
+        if (this.groups.ledLines.includes(orig)) this.groups.ledLines.push(m);
+      }
+      o.material = m;
+    });
   }
 
   // V20: people sitting on the seating steps under the mashrabiya canopies, chatting in small groups
@@ -1443,6 +1503,10 @@ float sideReach() {
     if (this.follow) this.updateFollow(dt);
     else this.controls.update();
     this.updateDriveSun();
+    if (this.bandPix) {
+      const hpx = this.renderer.domElement.height || 1;
+      this.bandPix.value = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / hpx;
+    }
     this.ui.updateProjections(this.camera, window.innerWidth, window.innerHeight);
     this.composer.render();
   }
