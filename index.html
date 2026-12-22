@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>迪拜 Nad Al Sheba 骑行改造桥 · Sundial Bridge 3D 交互展厅</title>
-  <link rel="stylesheet" href="./css/style.css?v=79" />
+  <link rel="stylesheet" href="./css/style.css?v=80c" />
   <script type="importmap">
     {
       "imports": {
@@ -191,13 +191,27 @@
       <div id="camera-buttons" style="display:flex;gap:4px;"></div>
     </div>
     <div class="dock-row glass">
-      <span class="dock-group-label" data-zh="氛围" data-en="Mood">氛围</span>
-      <div id="mood-buttons" style="display:flex;gap:4px;"></div>
-      <div class="dock-sep"></div>
       <span class="dock-group-label" data-zh="桥梁材质" data-en="Material">桥梁材质</span>
       <div id="material-buttons" style="display:flex;gap:4px;"></div>
+      <div class="dock-sep"></div>
+      <div id="mood-buttons" style="display:flex;gap:4px;"></div>
     </div>
   </nav>
+
+  <!-- Key figures (bottom left) -->
+  <div class="key-figures" aria-hidden="true">
+    <div class="kf-eyebrow" data-zh="项目概览" data-en="AT A GLANCE">项目概览</div>
+    <div class="kf-row">
+      <div class="kf"><b>208</b><i>m</i><span data-zh="主跨" data-en="Main span">主跨</span></div>
+      <div class="kf"><b>10</b><i>m</i><span data-zh="桥面宽" data-en="Deck width">桥面宽</span></div>
+      <div class="kf"><b>612</b><i>m</i><span data-zh="Z 形总长" data-en="Total length">Z 形总长</span></div>
+      <div class="kf"><b>22</b><i data-zh="车道" data-en="lanes">车道</i><span data-zh="跨越 E44" data-en="Over E44">跨越 E44</span></div>
+    </div>
+  </div>
+
+  <!-- Time-of-day dial (bottom right) -->
+  <div id="time-dial" class="time-dial" role="group" aria-label="Time of day"></div>
+  <div id="time-veil" class="time-veil" aria-hidden="true"></div>
 
   <!-- Fullscreen Original PPT Renderings Modal / Lightbox -->
   <div id="renders-modal" class="modal-backdrop hidden">
@@ -222,6 +236,6 @@
     <div id="modal-thumbs" class="thumb-strip"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=79"></script>
+  <script type="module" src="./js/main.js?v=80"></script>
 </body>
 </html>

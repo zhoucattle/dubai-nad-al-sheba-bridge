@@ -6,8 +6,8 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=79";
-import { ICONS } from "./icons.js?v=79";
+} from "./data.js?v=80";
+import { ICONS } from "./icons.js?v=80";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -23,6 +23,13 @@ const DIM_CALLOUTS = [
   { pos: rotLocal(65, -120, 6.5), htmlZh: "Z形总长 <strong>~612m</strong>", htmlEn: "Total Length <strong>~612m</strong>" },
   { pos: [250, 845, -2745], htmlZh: "哈利法塔 <strong>828m</strong> · 距桥 2.76km", htmlEn: "Burj Khalifa <strong>828m</strong> · 2.76km NNE" },
   { pos: [400, 35, -1350], htmlZh: "迪拜运河 · 商业湾 (距桥 1.4km)", htmlEn: "Dubai Water Canal (1.4km N)" }
+];
+
+// Time-of-day stops on the dial, mapped to the mood presets
+const TIME_STOPS = [
+  { mood: "sunrise", hour: 9, clock: "09:00", zh: "晨曦破晓 · 早上", en: "Dawn Mist · Morning", shortZh: "早上", shortEn: "Morning", glow: "rgba(150,196,236,.30)", veil: "rgba(190,214,236,.55)" },
+  { mood: "sunset", hour: 18.5, clock: "18:30", zh: "日落金辉 · 傍晚", en: "Golden Sunset · Dusk", shortZh: "傍晚", shortEn: "Dusk", glow: "rgba(246,170,96,.32)", veil: "rgba(246,170,96,.5)" },
+  { mood: "night", hour: 21, clock: "21:00", zh: "前夜流光 · 夜晚", en: "Blue Hour · Night", shortZh: "夜晚", shortEn: "Night", glow: "rgba(96,126,255,.30)", veil: "rgba(40,60,140,.55)" }
 ];
 
 export class BridgeUI {
@@ -45,7 +52,9 @@ export class BridgeUI {
     this.dimElements = [];
     this._projVec = new THREE.Vector3();
 
+    this.timeMood = this.app.currentMoodId || "night";
     this.buildControls();
+    this.buildTimeDial();
     this.buildHotspots();
     this.buildDimCallouts();
     this.buildSpecs();
@@ -80,15 +89,15 @@ export class BridgeUI {
     // Mood presets
     const moodWrap = document.getElementById("mood-buttons");
     moodWrap.innerHTML = "";
-    Object.values(MOOD_PRESETS).forEach((m) => {
+    Object.values(MOOD_PRESETS).filter((m) => !TIME_STOPS.some((t) => t.mood === m.id)).forEach((m) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "seg-btn" + (m.id === "night" ? " active" : "");
+      btn.className = "seg-btn" + (m.id === this.app.currentMoodId ? " active" : "");
       btn.dataset.mood = m.id;
       btn.innerHTML = `<span class="seg-ico mood-ico mood-${m.id}">${ICONS[m.id] || ""}</span><span class="seg-txt">${this.t(m.labelZh, m.labelEn)}</span>`;
       btn.addEventListener("click", () => {
-        this.setActiveSegment(moodWrap, btn);
-        this.app.applyMood(m.id);
+        // toggle: a second press returns to the time of day on the dial
+        this.setMood(this.app.currentMoodId === m.id ? this.timeMood || "night" : m.id);
       });
       moodWrap.appendChild(btn);
     });
@@ -143,6 +152,157 @@ export class BridgeUI {
       g.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`;
       if (instant) requestAnimationFrame(() => (g.style.transition = ""));
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Time-of-day dial (bottom right): a sundial ring, noon at the top, midnight at
+  // the bottom; three stops drive the old mood presets.
+  // ---------------------------------------------------------------------------
+  setMood(id) {
+    this.app.applyMood(id);
+    if (TIME_STOPS.some((t) => t.mood === id)) this.timeMood = id;
+    const wrap = document.getElementById("mood-buttons");
+    wrap.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mood === id));
+    this.updateGliders();
+    this.refreshTimeDial(true);
+    const veil = document.getElementById("time-veil");
+    if (veil) {
+      const st = TIME_STOPS.find((t) => t.mood === id);
+      veil.style.setProperty("--veil", st ? st.veil : "rgba(235,232,226,0.5)");
+      veil.classList.remove("go"); void veil.offsetWidth; veil.classList.add("go");
+    }
+  }
+
+  buildTimeDial() {
+    const host = document.getElementById("time-dial");
+    if (!host) return;
+    const R = 66, C = 90; // ring radius and centre in a 180 box
+    const pt = (h, r) => {
+      const a = ((h - 12) / 24) * Math.PI * 2; // 12:00 at the top, clockwise
+      return [C + Math.sin(a) * r, C - Math.cos(a) * r];
+    };
+    let ticks = "";
+    for (let i = 0; i < 96; i++) {
+      const h = i / 4, major = i % 12 === 0, mid = i % 4 === 0;
+      const [x1, y1] = pt(h, R + 9), [x2, y2] = pt(h, R + (major ? 16 : mid ? 13 : 11));
+      ticks += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" class="${major ? "tk-maj" : mid ? "tk-mid" : "tk-min"}"/>`;
+    }
+    let nums = "";
+    [0, 6, 12, 18].forEach((h) => {
+      const [x, y] = pt(h, R - 12);
+      nums += `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" class="td-num">${String(h).padStart(2, "0")}</text>`;
+    });
+    let stops = "";
+    TIME_STOPS.forEach((t) => {
+      const [x, y] = pt(t.hour, R);
+      stops += `<g class="td-stop" data-mood="${t.mood}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)})"><circle r="11" class="td-hit"/><circle r="3.4" class="td-node"/></g>`;
+    });
+    host.innerHTML = `
+      <svg class="td-svg" viewBox="0 0 180 180" aria-hidden="true">
+        <defs>
+          <linearGradient id="tdRing" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#f6d28f"/><stop offset=".42" stop-color="#e8955a"/>
+            <stop offset=".62" stop-color="#5a5fa8"/><stop offset="1" stop-color="#1c2b66"/>
+          </linearGradient>
+          <radialGradient id="tdFace" cx=".5" cy=".38" r=".7">
+            <stop offset="0" stop-color="var(--td-glow, rgba(244,223,176,.18))"/><stop offset="1" stop-color="rgba(6,8,15,0)"/>
+          </radialGradient>
+          <filter id="tdBlur" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter>
+        </defs>
+        <circle cx="90" cy="90" r="${R + 20}" class="td-bezel"/>
+        <circle cx="90" cy="90" r="${R - 2}" fill="url(#tdFace)" class="td-face"/>
+        <g class="td-ticks">${ticks}</g>
+        <circle cx="90" cy="90" r="${R}" class="td-track"/>
+        <circle cx="90" cy="90" r="${R}" class="td-ring" stroke="url(#tdRing)"/>
+        <line x1="${C - R - 2}" y1="90" x2="${C - R + 6}" y2="90" class="td-hz"/><line x1="${C + R - 6}" y1="90" x2="${C + R + 2}" y2="90" class="td-hz"/>
+        <g class="td-num-g">${nums}</g>
+        <path class="td-sweep" d=""/>
+        <g class="td-stops">${stops}</g>
+        <g class="td-orb"><circle r="10" class="td-orb-halo" filter="url(#tdBlur)"/><circle r="5.6" class="td-orb-core"/><path class="td-moon" d="M1.6 -5.2 A5.4 5.4 0 1 0 5.3 1.9 A4.3 4.3 0 1 1 1.6 -5.2Z"/></g>
+      </svg>
+      <div class="td-center">
+        <div class="td-eyebrow"></div>
+        <div class="td-time"></div>
+        <div class="td-label"></div>
+      </div>
+      <div class="td-chips"></div>`;
+    this._td = { host, R, C, pt, hour: (TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[2]).hour, raf: 0 };
+    host.querySelectorAll(".td-stop").forEach((g) => g.addEventListener("click", (e) => { e.stopPropagation(); this.setMood(g.dataset.mood); }));
+    // drag the orb round the ring; release snaps to the nearest stop
+    const svg = host.querySelector(".td-svg");
+    const hourAt = (e) => {
+      const r = svg.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * 180 - C, y = ((e.clientY - r.top) / r.height) * 180 - C;
+      let h = (Math.atan2(x, -y) / (Math.PI * 2)) * 24 + 12;
+      return (h + 24) % 24;
+    };
+    let drag = false;
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".td-stop")) return;
+      drag = true; svg.setPointerCapture(e.pointerId); host.classList.add("dragging");
+      this.drawTimeDial(hourAt(e), true);
+    });
+    svg.addEventListener("pointermove", (e) => { if (drag) this.drawTimeDial(hourAt(e), true); });
+    const end = (e) => {
+      if (!drag) return;
+      drag = false; host.classList.remove("dragging");
+      const h = hourAt(e);
+      const d = (a, b) => Math.min(Math.abs(a - b), 24 - Math.abs(a - b));
+      const best = TIME_STOPS.reduce((m, t) => (d(t.hour, h) < d(m.hour, h) ? t : m), TIME_STOPS[0]);
+      this.setMood(best.mood);
+    };
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", end);
+    this.refreshTimeDial();
+  }
+
+  drawTimeDial(hour, live = false) {
+    const td = this._td; if (!td) return;
+    td.shown = hour;
+    const [x, y] = td.pt(hour, td.R);
+    const orb = td.host.querySelector(".td-orb");
+    orb.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    const day = hour > 6.4 && hour < 18.9;
+    orb.classList.toggle("is-moon", !day);
+    // lit arc from sunrise (06:00) to the orb
+    const a0 = 6, a1 = hour >= 6 ? hour : hour + 24;
+    const [sx, sy] = td.pt(a0, td.R), large = a1 - a0 > 12 ? 1 : 0;
+    td.host.querySelector(".td-sweep").setAttribute("d", `M${sx.toFixed(2)} ${sy.toFixed(2)} A${td.R} ${td.R} 0 ${large} 1 ${x.toFixed(2)} ${y.toFixed(2)}`);
+    if (live) {
+      const hh = Math.floor(hour), mm = Math.round(((hour - hh) * 60) / 5) * 5;
+      td.host.querySelector(".td-time").textContent = `${String(hh % 24).padStart(2, "0")}:${String(mm % 60).padStart(2, "0")}`;
+    }
+  }
+
+  refreshTimeDial(animate = false) {
+    const td = this._td; if (!td) return;
+    const host = td.host;
+    const white = !TIME_STOPS.some((t) => t.mood === this.app.currentMoodId);
+    const st = TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[2];
+    host.classList.toggle("is-white", white);
+    host.style.setProperty("--td-glow", st.glow);
+    host.dataset.mood = st.mood;
+    host.querySelectorAll(".td-stop").forEach((g) => g.classList.toggle("active", !white && g.dataset.mood === st.mood));
+    host.querySelector(".td-eyebrow").textContent = this.t("时 刻", "TIME OF DAY");
+    host.querySelector(".td-time").textContent = white ? this.t("白模", "MODEL") : st.clock;
+    host.querySelector(".td-label").textContent = white ? this.t("建筑推敲模型", "White Massing") : this.t(st.zh, st.en);
+    const chips = host.querySelector(".td-chips");
+    chips.innerHTML = TIME_STOPS.map((t) => `<button type="button" class="td-chip${!white && t.mood === st.mood ? " active" : ""}" data-mood="${t.mood}"><span class="td-chip-t">${t.clock}</span><span class="td-chip-l">${this.t(t.shortZh, t.shortEn)}</span></button>`).join("");
+    chips.querySelectorAll(".td-chip").forEach((b) => b.addEventListener("click", () => this.setMood(b.dataset.mood)));
+    const target = st.hour;
+    cancelAnimationFrame(td.raf);
+    if (!animate || td.shown == null) { this.drawTimeDial(target); return; }
+    // time only runs forward: sweep clockwise from where the orb is
+    const from = td.shown;
+    let delta = (target - from + 24) % 24;
+    if (delta === 0) { this.drawTimeDial(target); return; }
+    const t0 = performance.now(), dur = 900 + delta * 45;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      this.drawTimeDial((from + delta * e) % 24);
+      if (k < 1) td.raf = requestAnimationFrame(step);
+    };
+    td.raf = requestAnimationFrame(step);
   }
 
   setActiveSegment(container, activeBtn) {
@@ -203,11 +363,7 @@ export class BridgeUI {
 
     // Fly camera cleanly to hotspot viewpoint
     this.app.flyTo(hs.camPos, hs.camTarget);
-    if (hs.id === "night-pulse") {
-      this.app.applyMood("night");
-      const btn = document.querySelector('#mood-buttons .seg-btn[data-mood="night"]');
-      if (btn) this.setActiveSegment(document.getElementById("mood-buttons"), btn);
-    }
+    if (hs.id === "night-pulse") this.setMood("night");
 
     this.renderDetailCard();
     this.detailCard.classList.remove("closed");
@@ -453,6 +609,7 @@ export class BridgeUI {
       const b = document.querySelector(`#mood-buttons .seg-btn[data-mood="${activeMood}"]`);
       if (b) this.setActiveSegment(document.getElementById("mood-buttons"), b);
     }
+    this.refreshTimeDial();
     if (activeMat) {
       const b = document.querySelector(`#material-buttons .seg-btn[data-mat="${activeMat}"]`);
       if (b) this.setActiveSegment(document.getElementById("material-buttons"), b);
