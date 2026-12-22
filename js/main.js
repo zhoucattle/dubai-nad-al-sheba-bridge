@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=80";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=80";
-import { BridgeUI } from "./ui.js?v=80";
-import { buildTraffic } from "./vehicles.js?v=80";
-import { DubaiAmbientAudio } from "./audio.js?v=80";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=81";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=81";
+import { BridgeUI } from "./ui.js?v=81";
+import { buildTraffic } from "./vehicles.js?v=81";
+import { DubaiAmbientAudio } from "./audio.js?v=81";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=80")
+    fetch("./assets/models/bridge_paths.json?v=81")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=80",
+      "./assets/models/sundial_bridge.glb?v=81",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -511,7 +511,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=80").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=81").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -979,8 +979,15 @@ float sideReach() {
     this.trafficMeshes.push(headTrailMat, tailTrailMat);
 
     const lanes = paths.highwayLanes || [];
+    // V25: the drive-view camera rides lane 3 of each direction (see driveLane); keep that lane clear so no
+    // faster vehicle drives through the camera
+    const egoLane = new Set();
+    [true, false].forEach((nb) => {
+      const ids = lanes.map((l, i) => (l.isNorthbound === nb ? i : -1)).filter((i) => i >= 0);
+      if (ids.length) egoLane.add(ids[Math.min(3, ids.length - 1)]);
+    });
     const perLane = 16; // ~1 vehicle / 190 m per lane over the 3.1 km corridor
-    const total = lanes.length * perLane;
+    const total = (lanes.length - egoLane.size) * perLane;
     const want = { sedan: Math.round(total * 0.6), suv: Math.round(total * 0.25), van: Math.round(total * 0.09) };
     want.bus = Math.max(0, total - want.sedan - want.suv - want.van);
     this.fleets = buildTraffic(this.scene, want, { glass: glassMat, trim: trimMat, tire: tireMat, head: headMat, tail: tailMat, tailTrail: tailTrailMat, headTrail: headTrailMat });
@@ -990,12 +997,12 @@ float sideReach() {
 
     this.highwayLanes = [];
     let q = 0;
-    lanes.forEach((lane) => {
-      // V9: each lane is a polyline that follows the real curved E44 alignment
+    lanes.forEach((lane, li) => {
+      // V9: each lane is a polyline that follows the E44 alignment (V25: the team's region model)
       const path = makeLanePath(lane.pts);
       const laneSpeed = rnd(22, 31);
       this.highwayLanes.push({ path, northbound: lane.isNorthbound, speed: laneSpeed });
-      for (let i = 0; i < perLane; i++) {
+      for (let i = 0; i < (egoLane.has(li) ? 0 : perLane); i++) {
         const kind = pool[q++] || "sedan";
         const fleet = this.fleets[kind];
         const idx = fleet.used++;
