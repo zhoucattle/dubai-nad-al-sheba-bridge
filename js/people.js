@@ -7,6 +7,7 @@
 // Static parts sharing a material are baked into one geometry to keep draw calls low.
 import * as THREE from "three";
 import { mergeGeometries as _merge } from "three/addons/utils/BufferGeometryUtils.js";
+import { buildHuman } from "./humans.js?v=84";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -223,7 +224,8 @@ function handGeo(s) {
 export function makePedestrian(opts = {}) {
   const H = rnd(1.6, 1.88);
   const s = H / 1.75;
-  const skinM = M(pick(SKIN), 0.62);
+  const skinC = pick(SKIN);
+  const skinM = M(skinC, 0.62);
   const hairM = M(pick(HAIR), 0.55);
   const arab = opts.arab ?? 0.3; // share of people in traditional Emirati / Gulf dress
   const r = Math.random();
@@ -231,48 +233,50 @@ export function makePedestrian(opts = {}) {
   const female = kind === "abaya" || (kind !== "kandura" && Math.random() < 0.45);
   const robed = kind === "kandura" || kind === "abaya";
   const topCol = kind === "kandura" ? (Math.random() < 0.8 ? 0xf4f3ef : pick([0xd9cfbd, 0xb9b2a6, 0xc8d3dc, 0x8b8f93])) : kind === "abaya" ? 0x121212 : kind === "business" ? pick([0xf3f1ec, 0xd9e1ea, 0x2a3240, 0x8b98a8]) : pick(TOPS);
-  const topM = M(topCol, 0.82);
-  const botM = M(kind === "business" ? pick([0x23272e, 0x3a3f47, 0x1b1d22]) : kind === "sport" ? 0x1c1d21 : pick(BOTTOMS), 0.82);
-  const shoeM = kind === "kandura" ? M(0x6b4a2e, 0.6) : kind === "abaya" ? M(0x151515, 0.5) : M(kind === "sport" ? pick([0xf2f2f2, 0x3a7bd5, 0xe24b3a]) : pick([0x1a1a1a, 0x4b3524, 0xe9e5dc]), 0.5);
-  const skirt = female && kind === "casual" && Math.random() < 0.45;
+  const botCol = kind === "business" ? pick([0x23272e, 0x3a3f47, 0x1b1d22]) : kind === "sport" ? 0x1c1d21 : pick(BOTTOMS);
+  const shoeCol = kind === "kandura" ? 0x6b4a2e : kind === "abaya" ? 0x151515 : kind === "sport" ? pick([0xf2f2f2, 0x3a7bd5, 0xe24b3a]) : pick([0x1a1a1a, 0x4b3524, 0xe9e5dc]);
+  const skirt = female && kind === "casual" && Math.random() < 0.45 ? rnd(0.42, 0.62) : 0;
+  const sleeve = kind === "business" || robed ? "long" : (kind === "casual" || kind === "sport") && Math.random() < 0.6 ? "short" : "long";
+  const legwear = robed ? "long" : kind === "sport" && Math.random() < 0.6 ? "shorts" : "long";
 
+  // V26: one continuous skinned body
+  const hb = buildHuman({
+    s, female, build: Math.random(), robe: robed ? kind : null, skirt, sleeve, legwear,
+    neckline: kind !== "business",
+    colors: { skin: skinC, top: topCol, bottom: botCol, shoe: shoeCol, belt: !robed && !skirt ? 0x2a1d14 : null, sock: kind === "sport" ? 0xf2f2f2 : botCol, sockTop: kind === "sport" ? 0.2 : 0, legs: skinC }
+  });
+  const B = hb.bones;
   const root = new THREE.Group();
-  const body = new THREE.Group(); // bobbing pelvis
-  root.add(body);
-  const legL = 0.47 * s, legU = 0.45 * s;
-  const hipY = legU + legL + 0.08 * s;
-  body.position.y = hipY;
+  root.add(hb.mesh);
+  const chestY = 1.27 * s; // the chest bone height; details below are given in old torso coords (origin ~1.03 s)
+  const onChest = (mesh, dy = 0, dz = 0) => { mesh.position.set(0, (1.03 * s - chestY) + dy, dz); B.chest.add(mesh); return mesh; };
 
-  const pelvis = new THREE.Mesh(bake(new THREE.SphereGeometry(0.15 * s, 16, 12), [0, 0, 0], [0, 0, 0], [female ? 1.05 : 1.0, 0.64, 0.72]), robed ? topM : botM);
-  body.add(pelvis);
-
-  const chestW = (female ? 0.158 : 0.178) * s;
-  const torso = new THREE.Group();
-  torso.position.y = 0.03 * s;
-  body.add(torso);
-  torso.add(new THREE.Mesh(torsoGeo(0.52 * s, chestW, (female ? 0.122 : 0.135) * s, female && !robed ? 0.12 : 0), topM));
-  // shoulder caps so the sleeves join the torso
-  torso.add(new THREE.Mesh(mergeGeometries([-1, 1].map((sx) => bake(new THREE.SphereGeometry(0.058 * s, 12, 8), [sx * (chestW + 0.005 * s), 0.465 * s, 0], [0, 0, 0], [1, 0.9, 0.9]))), topM));
-  const neck = new THREE.Mesh(limbGeo(0.09 * s, 0.045 * s, 0.052 * s, 12, false), skinM);
-  neck.position.y = 0.61 * s;
-  torso.add(neck);
   // clothing details
   if (kind === "business" || (kind === "casual" && !female && Math.random() < 0.4)) {
-    const collar = [-1, 1].map((sx) => bake(new THREE.BoxGeometry(0.05 * s, 0.035 * s, 0.006 * s), [sx * 0.03 * s, 0.53 * s, 0.075 * s], [0.5, sx * 0.4, sx * 0.5]));
-    torso.add(new THREE.Mesh(mergeGeometries(collar), topM));
+    const collar = [-1, 1].map((sx) => bake(new THREE.BoxGeometry(0.06 * s, 0.04 * s, 0.008 * s), [sx * 0.035 * s, 0.445 * s, 0.1 * s], [0.45, sx * 0.4, sx * 0.55]));
+    onChest(new THREE.Mesh(mergeGeometries(collar), M(topCol === 0xf3f1ec ? 0xffffff : topCol, 0.8)));
     const btn = [];
-    for (let i = 0; i < 4; i++) btn.push(bake(new THREE.SphereGeometry(0.006 * s, 6, 4), [0, (0.18 + i * 0.09) * s, 0.098 * s]));
-    torso.add(new THREE.Mesh(mergeGeometries(btn), M(0xdedad2, 0.4)));
+    for (let i = 0; i < 4; i++) btn.push(bake(new THREE.SphereGeometry(0.006 * s, 6, 4), [0, (0.1 + i * 0.085) * s, 0.122 * s]));
+    onChest(new THREE.Mesh(mergeGeometries(btn), M(0xdedad2, 0.4)));
   }
   if (kind === "business" && Math.random() < 0.5) {
-    torso.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.03 * s, 0.32 * s, 0.006 * s), [0, 0.35 * s, 0.1 * s], [0.06, 0, 0]), M(pick([0x7a1f24, 0x1f3a6b, 0x2b2b2b]), 0.5)));
-  }
-  if (!robed && !skirt) {
-    body.add(new THREE.Mesh(bake(new THREE.TorusGeometry(0.135 * s, 0.012 * s, 6, 24), [0, 0.04 * s, 0], [Math.PI / 2, 0, 0], [1, 0.7, 1]), M(0x2a1d14, 0.45, 0.2)));
+    onChest(new THREE.Mesh(bake(new THREE.BoxGeometry(0.034 * s, 0.34 * s, 0.006 * s), [0, 0.27 * s, 0.124 * s], [0.08, 0, 0]), M(pick([0x7a1f24, 0x1f3a6b, 0x2b2b2b]), 0.5)));
   }
   if (kind === "kandura") {
-    // the tarboosh tassel at the collar
-    torso.add(new THREE.Mesh(capsuleSeg(0.18 * s, 0.008 * s).translate(0, 0.57 * s, 0.095 * s), topM));
+    onChest(new THREE.Mesh(capsuleSeg(0.2 * s, 0.008 * s).translate(0, 0.46 * s, 0.118 * s), M(topCol, 0.8))); // tarboosh tassel
+  }
+  if (kind === "abaya" && Math.random() < 0.6) {
+    const tc = pick([0xc9a24a, 0xb8bcc2, 0x8a6a3e]);
+    onChest(new THREE.Mesh(bake(new THREE.BoxGeometry(0.03 * s, 0.42 * s, 0.006 * s), [0, 0.2 * s, 0.126 * s]), M(tc, 0.4, 0.6)));
+  }
+  if (kind === "kandura" && Math.random() < 0.3) {
+    // bisht: the open ceremonial cloak with gold trim along the opening
+    const bc = pick([0x1a1714, 0x4a3524, 0x8a7356, 0xd9cdb4, 0x2a2420]);
+    const L = 1.1 * s;
+    const bm = M(bc, 0.88);
+    bm.side = THREE.DoubleSide;
+    const cl = new THREE.Mesh(bake(new THREE.CylinderGeometry(0.215 * s, 0.34 * s, L, 24, 1, true, 0.42, Math.PI * 2 - 0.84), [0, -L / 2 + 0.17 * s, -0.01 * s], [0, 0, 0], [1, 1, 0.78]), bm);
+    B.chest.add(cl);
   }
 
   const hr = Math.random();
@@ -284,173 +288,92 @@ export function makePedestrian(opts = {}) {
     shaylaCol: kind === "abaya" && Math.random() < 0.2 ? pick([0x1f2a44, 0x4a1e26, 0x3a3a3a]) : 0x131313
   });
   head.scale.setScalar(s);
-  head.position.y = 0.6 * s;
-  torso.add(head);
+  head.position.y = -0.015 * s;
+  B.head.add(head);
 
-  // arms
-  const arms = [];
-  const sleeveShort = (kind === "casual" || kind === "sport") && Math.random() < 0.55;
   const phone = !robed && Math.random() < 0.22;
-  const watchSide = Math.random() < 0.5 ? -1 : 1;
-  for (const sx of [-1, 1]) {
-    const sh = new THREE.Group();
-    sh.position.set(sx * (chestW + 0.018 * s), 0.465 * s, 0);
-    torso.add(sh);
-    const up = new THREE.Mesh(limbGeo(0.29 * s, 0.052 * s, 0.043 * s), robed ? topM : topM);
-    sh.add(up);
-    const el = new THREE.Group();
-    el.position.y = -0.29 * s;
-    sh.add(el);
-    const fo = new THREE.Mesh(limbGeo(0.26 * s, 0.042 * s, 0.031 * s), sleeveShort ? skinM : topM);
-    el.add(fo);
-    if (sleeveShort) sh.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.05 * s, 0.054 * s, 0.05 * s, 12, 1, true), [0, -0.13 * s, 0]), topM));
-    else el.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.034 * s, 0.035 * s, 0.03 * s, 12, 1), [0, -0.245 * s, 0]), topM)); // cuff
-    const hand = new THREE.Mesh(handGeo(s), skinM);
-    hand.position.y = -0.255 * s;
-    el.add(hand);
-    if (sx === watchSide && !robed) el.add(new THREE.Mesh(bake(new THREE.TorusGeometry(0.031 * s, 0.007 * s, 6, 16), [0, -0.225 * s, 0], [Math.PI / 2, 0, 0]), M(pick([0x1a1a1a, 0xc9a86a, 0xb8bcc2]), 0.3, 0.7)));
-    if (phone && sx === 1) {
-      const ph = new THREE.Mesh(bake(new THREE.BoxGeometry(0.07 * s, 0.14 * s, 0.009 * s), [0, -0.33 * s, 0.03 * s], [0.3, 0, 0]), M(0x0d0f12, 0.2, 0.5));
-      el.add(ph);
-    }
-    sh.rotation.z = sx * 0.07;
-    arms.push({ sh, el });
+  if (phone) {
+    const ph = new THREE.Mesh(bake(new THREE.BoxGeometry(0.07 * s, 0.14 * s, 0.009 * s), [0, -0.09 * s, 0.035 * s], [0.3, 0, 0]), M(0x0d0f12, 0.2, 0.5));
+    B.handL.add(ph);
   }
-
-  // legs
-  const legs = [];
-  for (const sx of [-1, 1]) {
-    const hip = new THREE.Group();
-    hip.position.set(sx * 0.088 * s, -0.03 * s, 0);
-    body.add(hip);
-    const th = new THREE.Mesh(limbGeo(legU, 0.08 * s, 0.056 * s), robed ? topM : skirt ? skinM : botM);
-    hip.add(th);
-    const kn = new THREE.Group();
-    kn.position.y = -legU;
-    hip.add(kn);
-    const bareShin = skirt || (kind === "sport" && Math.random() < 0.6);
-    const shin = new THREE.Mesh(limbGeo(legL, 0.056 * s, 0.036 * s), robed ? topM : bareShin ? skinM : botM);
-    kn.add(shin);
-    if (!robed && !bareShin) kn.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.046 * s, 0.05 * s, 0.035 * s, 12, 1, true), [0, -legL + 0.025 * s, 0]), botM)); // trouser hem
-    if (kind === "sport") kn.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.036 * s, 0.038 * s, 0.06 * s, 10, 1), [0, -legL + 0.03 * s, 0]), M(0xf2f2f2, 0.8)));
-    const an = new THREE.Group();
-    an.position.y = -legL;
-    kn.add(an);
-    const shoe = new THREE.Mesh(shoeGeo(s, kind === "sport"), shoeM);
-    shoe.position.set(0, -0.065 * s, -0.045 * s);
-    an.add(shoe);
-    if (kind === "sport" || kind === "casual") an.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.102 * s, 0.014 * s, 0.272 * s), [0, -0.058 * s, 0.025 * s]), M(0xf4f4f0, 0.6)));
-    legs.push({ hip, kn, an });
+  if (!robed && Math.random() < 0.6) {
+    const w = new THREE.Mesh(bake(new THREE.TorusGeometry(0.03 * s, 0.007 * s, 6, 16), [0, 0.02 * s, 0], [Math.PI / 2, 0, 0], [1, 1, 0.75]), M(pick([0x1a1a1a, 0xc9a86a, 0xb8bcc2]), 0.3, 0.7));
+    B.handR.add(w);
   }
-  if (skirt) {
-    const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * s, 0.24 * s, 0.42 * s, 18, 1, true), M(pick([0x2b3442, 0xc9b79c, 0x8e3b2e, 0x3f5a4b, 0xe7e2d6]), 0.85));
-    sk.material.side = THREE.DoubleSide;
-    sk.position.y = -0.17 * s;
-    sk.scale.z = 0.82;
-    body.add(sk);
-  }
-
-  // long robes (kandura / abaya) hang from the shoulders and hide the legs' upper part
-  if (robed) {
-    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * s, 0.28 * s, hipY + 0.08 * s, 20, 2, true), topM);
-    robe.material.side = THREE.DoubleSide;
-    robe.position.y = -(hipY + 0.08 * s) / 2 + 0.33 * s;
-    robe.scale.z = 0.8;
-    body.add(robe);
-    if (kind === "abaya" && Math.random() < 0.6) {
-      // embroidered trim down the front and round the hem
-      const tc = pick([0xc9a24a, 0xb8bcc2, 0x8a6a3e]);
-      const tr = [bake(new THREE.BoxGeometry(0.035 * s, hipY + 0.5 * s, 0.006 * s), [0, -(hipY + 0.08 * s) / 2 + 0.55 * s, 0.205 * s], [-0.05, 0, 0]),
-                  bake(new THREE.TorusGeometry(0.277 * s, 0.01 * s, 4, 28), [0, -hipY + 0.06 * s, 0], [Math.PI / 2, 0, 0], [1, 0.8, 1])];
-      body.add(new THREE.Mesh(mergeGeometries(tr), M(tc, 0.4, 0.6)));
-    }
-    if (kind === "kandura" && style !== "kumma" && Math.random() < 0.35) {
-      // bisht: the open ceremonial cloak with gold trim along the opening
-      const bc = pick([0x1a1714, 0x4a3524, 0x8a7356, 0xd9cdb4, 0x2a2420]);
-      const L = 1.08 * s;
-      const cloak = new THREE.CylinderGeometry(0.205 * s, 0.33 * s, L, 22, 1, true, 0.42, Math.PI * 2 - 0.84);
-      const bm = M(bc, 0.88);
-      bm.side = THREE.DoubleSide;
-      const cl = new THREE.Mesh(bake(cloak, [0, 0.5 * s - L / 2, -0.005 * s], [0, 0, 0], [1, 1, 0.82]), bm);
-      torso.add(cl);
-      const edge = (th) => [Math.sin(th), Math.cos(th)];
-      const [ex, ez] = edge(0.42), [fx, fz] = edge(Math.PI * 2 - 0.42);
-      const gold = [
-        tube([ex * 0.205 * s, 0.5 * s, ez * 0.205 * s * 0.82], [ex * 0.33 * s, 0.5 * s - L, ez * 0.33 * s * 0.82], 0.011 * s),
-        tube([fx * 0.205 * s, 0.5 * s, fz * 0.205 * s * 0.82], [fx * 0.33 * s, 0.5 * s - L, fz * 0.33 * s * 0.82], 0.011 * s),
-        bake(new THREE.TorusGeometry(0.2 * s, 0.012 * s, 4, 24, Math.PI * 2 - 0.84), [0, 0.5 * s, -0.005 * s], [Math.PI / 2, 0, Math.PI / 2 + 0.42], [1, 0.82, 1])
-      ];
-      torso.add(new THREE.Mesh(mergeGeometries(gold), M(0xd2a64a, 0.35, 0.8)));
-    }
-  }
-  if (Math.random() < 0.32) {
+  if (Math.random() < 0.3) {
     const bagCol = pick([0x2b2b2b, 0x6b4a2e, 0x3d4a5c, 0xb89b72]);
     if (female && Math.random() < 0.6) {
-      // shoulder bag + strap
-      const bg = [bake(new THREE.BoxGeometry(0.24 * s, 0.18 * s, 0.08 * s), [0.2 * s, 0.07 * s, 0], [0, 0, 0.05]),
-                  bake(new THREE.TorusGeometry(0.26 * s, 0.006 * s, 4, 24, Math.PI * 0.75), [0.03 * s, 0.36 * s, 0], [0, Math.PI / 2, -0.35])];
-      torso.add(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.55)));
+      const bg = [bake(new THREE.BoxGeometry(0.24 * s, 0.18 * s, 0.08 * s), [0.22 * s, -0.02 * s, 0], [0, 0, 0.05]),
+                  bake(new THREE.TorusGeometry(0.27 * s, 0.006 * s, 4, 24, Math.PI * 0.75), [0.04 * s, 0.28 * s, 0], [0, Math.PI / 2, -0.35])];
+      onChest(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.55)));
     } else {
-      const bg = [bake(new THREE.BoxGeometry(0.27 * s, 0.36 * s, 0.13 * s), [0, 0.33 * s, -0.17 * s]),
-                  bake(new THREE.BoxGeometry(0.2 * s, 0.14 * s, 0.04 * s), [0, 0.23 * s, -0.25 * s])];
-      torso.add(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.7)));
+      const bg = [bake(new THREE.BoxGeometry(0.28 * s, 0.37 * s, 0.13 * s), [0, 0.3 * s, -0.19 * s]),
+                  bake(new THREE.BoxGeometry(0.2 * s, 0.14 * s, 0.04 * s), [0, 0.2 * s, -0.27 * s])];
+      onChest(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.7)));
     }
   }
+  root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
 
-  const stride = rnd(0.85, 1.05) * (robed ? 0.55 : 1.0);
-  const phoneArm = phone ? arms[1] : null;
+  const stride = rnd(0.85, 1.05) * (robed ? 0.6 : 1.0);
+  const legs = [{ hip: B.thighL, kn: B.shinL, an: B.footL }, { hip: B.thighR, kn: B.shinR, an: B.footR }];
+  const arms = [{ sh: B.upperArmL, el: B.foreArmL }, { sh: B.upperArmR, el: B.foreArmR }];
+  const phoneArm = phone ? arms[0] : null;
+  const hipY = hb.dims.yHip;
+  // relaxed arms: hang close to the body
+  arms[0].sh.rotation.z = 0.06; arms[1].sh.rotation.z = -0.06;
   return {
     group: root,
     height: H,
     update(phase, speed = 1.3) {
-      // gait: phase in radians; amplitude grows with speed
       const a = Math.min(1.2, speed / 1.3) * stride;
       for (let k = 0; k < 2; k++) {
         const p = phase + k * Math.PI;
         const sw = Math.sin(p);
-        legs[k].hip.rotation.x = -sw * 0.36 * a;
-        legs[k].kn.rotation.x = Math.max(0, Math.cos(p + 0.6)) * 0.75 * a;
-        legs[k].an.rotation.x = -Math.max(0, -Math.sin(p - 0.4)) * 0.28 * a + Math.max(0, Math.sin(p + 0.3)) * 0.12 * a;
+        legs[k].hip.rotation.x = -sw * 0.38 * a;
+        legs[k].kn.rotation.x = Math.max(0, Math.cos(p + 0.6)) * 0.8 * a;
+        legs[k].an.rotation.x = -Math.max(0, -Math.sin(p - 0.4)) * 0.3 * a + Math.max(0, Math.sin(p + 0.3)) * 0.14 * a;
         if (arms[k] === phoneArm) {
-          arms[k].sh.rotation.x = -0.25;
-          arms[k].el.rotation.x = -1.35; // looking at the phone
+          arms[k].sh.rotation.x = -0.3;
+          arms[k].el.rotation.x = -1.35;
         } else {
-          arms[k].sh.rotation.x = sw * 0.38 * a;
-          arms[k].el.rotation.x = -(0.2 + Math.max(0, sw) * 0.35) * a;
+          arms[k].sh.rotation.x = sw * 0.34 * a;
+          arms[k].el.rotation.x = -(0.18 + Math.max(0, sw) * 0.32) * a;
         }
       }
-      body.position.y = hipY + Math.abs(Math.cos(phase)) * 0.025 * a - 0.012;
-      body.rotation.z = Math.sin(phase) * 0.025 * a;
-      torso.rotation.y = Math.sin(phase) * 0.08 * a;
-      torso.rotation.x = 0.04;
-      head.rotation.y = -Math.sin(phase) * 0.06 * a;
-      head.rotation.x = phoneArm ? 0.35 : 0;
+      B.hips.position.y = hipY + Math.abs(Math.cos(phase)) * 0.022 * a - 0.014;
+      B.hips.rotation.y = Math.sin(phase) * 0.06 * a;
+      B.hips.rotation.z = Math.sin(phase) * 0.022 * a;
+      B.spine.rotation.y = -Math.sin(phase) * 0.05 * a;
+      B.chest.rotation.y = -Math.sin(phase) * 0.07 * a;
+      B.spine.rotation.x = 0.03;
+      B.head.rotation.y = Math.sin(phase) * 0.05 * a;
+      B.head.rotation.x = phoneArm ? 0.38 : 0;
     },
-    // V20: seated on a step edge (pelvis on the tread, shins hanging over the nosing), chatting.
-    // t = seconds; look = head yaw towards the person they talk to; talk = 0..1 gesture amount
+    // seated on a step edge (pelvis on the tread, shins hanging over the nosing), chatting.
     sit(t, look = 0, talk = 0.5, seed = 0) {
       const lean = 0.12 + 0.05 * Math.sin(seed * 3.1);
-      body.position.y = 0.12 * s;
-      body.rotation.z = 0;
-      torso.rotation.x = lean;
-      torso.rotation.y = look * 0.35;
+      B.hips.position.y = 0.14 * s;
+      B.hips.position.z = -0.02 * s;
+      B.hips.rotation.set(0, 0, 0);
+      B.spine.rotation.set(lean * 0.6, look * 0.15, 0);
+      B.chest.rotation.set(lean * 0.4, look * 0.2, 0);
       for (let k = 0; k < 2; k++) {
-        const spread = (k ? 1 : -1) * (0.06 + 0.04 * Math.sin(seed + k));
-        legs[k].hip.rotation.set(-1.45 - 0.08 * Math.sin(seed * 2 + k), 0, spread);
-        legs[k].kn.rotation.x = 1.38 + 0.18 * Math.sin(seed * 5 + k * 2.3);
-        legs[k].an.rotation.x = -0.15;
+        const spread = (k ? -1 : 1) * (0.07 + 0.04 * Math.sin(seed + k));
+        legs[k].hip.rotation.set(-1.5 - 0.08 * Math.sin(seed * 2 + k), 0, spread);
+        legs[k].kn.rotation.x = 1.42 + 0.16 * Math.sin(seed * 5 + k * 2.3);
+        legs[k].an.rotation.x = -0.1;
         const g = talk * Math.max(0, Math.sin(t * 1.7 + seed * 4 + k)) ** 3;
         if (arms[k] === phoneArm) {
-          arms[k].sh.rotation.x = -0.55;
+          arms[k].sh.rotation.x = -0.6;
           arms[k].el.rotation.x = -1.3;
         } else {
           // forearms resting on the thighs, one hand now and then lifting as they talk
-          arms[k].sh.rotation.x = -0.55 - g * 0.5;
-          arms[k].el.rotation.x = -0.75 - g * 0.65;
+          arms[k].sh.rotation.x = -0.45 - g * 0.5;
+          arms[k].el.rotation.x = -0.85 - g * 0.6;
         }
       }
-      head.rotation.y = look * 0.65 + Math.sin(t * 0.6 + seed) * 0.12;
-      head.rotation.x = phoneArm ? 0.4 : -0.05 + Math.sin(t * 2.3 + seed * 7) * 0.04 * talk;
+      B.head.rotation.y = look * 0.6 + Math.sin(t * 0.6 + seed) * 0.12;
+      B.head.rotation.x = phoneArm ? 0.42 : -0.05 + Math.sin(t * 2.3 + seed * 7) * 0.04 * talk;
     }
   };
 }
@@ -610,110 +533,84 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
   tail.position.set(0, road ? 0.84 : 0.82, road ? -0.32 : -0.62);
   bike.add(lamp, tail);
 
-  // rider
+  // rider · V26: one skinned body posed on the bike (IK legs on the pedals, arms on the hoods / grips)
   const hipP = new THREE.Vector3(0, road ? 0.98 : 1.0, road ? -0.27 : -0.25);
-  const L1 = 0.44, L2 = 0.45;
   const lean = road ? 0.95 : 0.3;
-  const torso = new THREE.Group();
-  torso.position.copy(hipP);
-  torso.rotation.x = lean;
-  root.add(torso);
-  torso.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.135, 14, 10), [0, 0, 0], [0, 0, 0], [1, 0.7, 0.82]), shortsM));
-  const chest = road ? 0.162 : 0.17;
-  torso.add(new THREE.Mesh(torsoGeo(0.5, chest, 0.128), jerseyM));
-  torso.add(new THREE.Mesh(mergeGeometries([-1, 1].map((sx) => bake(new THREE.SphereGeometry(0.055, 12, 8), [sx * (chest + 0.01), 0.455, 0], [0, 0, 0], [1, 0.9, 0.9]))), jerseyM));
+  const female = Math.random() < 0.35;
+  const skinC = pick(SKIN);
+  const jerseyC = road ? jerseyCol : pick(TOPS);
+  const hb = buildHuman({
+    s: 1, female, build: Math.random(), sleeve: road ? "short" : Math.random() < 0.5 ? "short" : "long",
+    legwear: road ? "shorts" : Math.random() < 0.4 ? "shorts" : "long", neckline: !road,
+    colors: { skin: skinC, top: jerseyC, bottom: road ? 0x111317 : pick(BOTTOMS), shoe: road ? pick([0xf0f0f0, 0x111111, 0xe9a92c]) : pick([0xe9e5dc, 0x1a1a1a, 0x3a7bd5, 0x4b3524]),
+      belt: null, sock: road ? pick([0xf2f2f2, 0x111111, accent]) : 0xf2f2f2, sockTop: road ? 0.21 : 0.16 }
+  });
+  const B = hb.bones;
+  root.add(hb.mesh);
+  B.hips.position.copy(hipP);
+  // spread the forward lean over the spine
+  B.spine.rotation.x = lean * 0.45;
+  B.chest.rotation.x = lean * 0.4;
+  B.neck.rotation.x = -lean * 0.35;
+  B.head.rotation.x = -lean * 0.55 + (road ? 0.1 : 0.05);
   if (road) {
-    // jersey side panels + chest band, back pockets
-    const deco = [
-      bake(new THREE.TorusGeometry(chest * 0.985, 0.02, 6, 32), [0, 0.36, 0], [Math.PI / 2, 0, 0], [1, 0.665, 1]).scale(1, 1, 1),
-      bake(new THREE.BoxGeometry(0.012, 0.34, 0.06), [chest * 0.96, 0.25, 0]),
-      bake(new THREE.BoxGeometry(0.012, 0.34, 0.06), [-chest * 0.96, 0.25, 0])
-    ];
-    torso.add(new THREE.Mesh(mergeGeometries(deco), accentM));
-    const pk = [-0.07, 0, 0.07].map((x) => bake(new THREE.BoxGeometry(0.065, 0.09, 0.025), [x, 0.12, -0.085]));
-    torso.add(new THREE.Mesh(mergeGeometries(pk), jerseyM));
+    // jersey side stripe + chest band (thin accent panels on the chest bone)
+    const deco = [bake(new THREE.TorusGeometry(0.168, 0.016, 6, 32), [0, 0.1, 0.002], [Math.PI / 2, 0, 0], [1, 0.7, 1])];
+    B.chest.add(new THREE.Mesh(mergeGeometries(deco), accentM));
   } else if (Math.random() < 0.4) {
-    torso.add(new THREE.Mesh(mergeGeometries([bake(new THREE.BoxGeometry(0.26, 0.33, 0.12), [0, 0.3, -0.15])]), M(pick([0x2b2b2b, 0x3d4a5c, 0x6b4a2e]), 0.7)));
+    B.chest.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.27, 0.34, 0.12), [0, 0.02, -0.18]), M(pick([0x2b2b2b, 0x3d4a5c, 0x6b4a2e]), 0.7)));
   }
-  const neck = new THREE.Mesh(limbGeo(0.09, 0.044, 0.05, 12, false), skinM);
-  neck.position.y = 0.6;
-  neck.rotation.x = road ? -0.55 : -0.15;
-  torso.add(neck);
+  const riderSkinM = M(skinC, 0.62);
   const helmeted = road || Math.random() < 0.55;
-  const head = headGroup(skinM, M(pick(HAIR)), helmeted ? "helmet" : pick(["short", "long", "bun"]), { sunglasses: !road && Math.random() < 0.3 });
-  head.position.set(0, 0.585, road ? 0.02 : 0.0);
-  head.rotation.x = -lean + (road ? 0.12 : 0.05); // look ahead
+  const head = headGroup(riderSkinM, M(pick(HAIR)), helmeted ? "helmet" : female ? pick(["long", "bun"]) : "short", { sunglasses: !road && Math.random() < 0.3 });
+  head.position.y = -0.015;
   if (helmeted) {
     const hc = pick([0xf2f2f2, 0x111111, 0xd7402a, 0x1f5fbf, 0xe9a92c]);
     const shell = new THREE.SphereGeometry(0.128, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     const hp = shell.attributes.position;
     for (let i = 0; i < hp.count; i++) {
-      // aero tail at the back, vents as grooves along the top
       const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
       const groove = Math.abs(Math.sin(x * 38)) < 0.25 && y > 0.06 ? 0.93 : 1;
       hp.setXYZ(i, x * groove, y * groove, z < 0 ? z * 1.22 : z * 1.05);
     }
     shell.computeVertexNormals();
     head.add(new THREE.Mesh(bake(shell, [0, 0.112, -0.012], [0, 0, 0], [0.92, 0.9, 1.0]), M(hc, 0.35)));
-    head.add(new THREE.Mesh(bake(new THREE.TorusGeometry(0.117, 0.006, 4, 28), [0, 0.114, -0.012], [Math.PI / 2, 0, 0], [0.92, 1.12, 1]), M(0x111111, 0.5)));
-    head.add(new THREE.Mesh(mergeGeometries([-1, 1].map((sx) => tube([sx * 0.09, 0.13, 0.0], [sx * 0.06, 0.03, 0.04], 0.004, 0.004, 4))), M(0x111111, 0.6))); // straps
+    head.add(new THREE.Mesh(mergeGeometries([-1, 1].map((sx) => tube([sx * 0.09, 0.13, 0.0], [sx * 0.06, 0.03, 0.04], 0.004, 0.004, 4))), M(0x111111, 0.6)));
     if (road) {
-      // wrap sunglasses: curved lens band
       const lens = new THREE.CylinderGeometry(0.106, 0.106, 0.038, 24, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
       head.add(new THREE.Mesh(bake(lens, [0, 0.122, -0.008], [0, 0, 0], [0.92, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x3a1a0a]), 0.05, 0.9)));
     }
   }
-  torso.add(head);
+  B.head.add(head);
+  if (road) {
+    // gloves
+    for (const h of [B.handL, B.handR]) h.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.04, 10, 8), [0, -0.07, 0.005], [0, 0, 0], [1.05, 1.5, 0.55]), gloveM));
+  }
+  root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
 
-  // arms reach the hoods / grips
+  // arms: solve in the bike's y-z plane against the leaned shoulder positions
   const grip = road ? new THREE.Vector3(0, 0.95, 0.56) : new THREE.Vector3(0, 1.0, 0.33);
-  const shWorld = new THREE.Vector3(0, hipP.y + 0.455 * Math.cos(lean), hipP.z + 0.455 * Math.sin(lean));
-  const dy = grip.y - shWorld.y, dz = grip.z - shWorld.z;
-  const reach = Math.hypot(dy, dz);
-  const A1 = 0.29, A2 = 0.27;
-  const elbowBend = Math.acos(Math.max(-1, Math.min(1, (A1 * A1 + A2 * A2 - reach * reach) / (2 * A1 * A2))));
-  const ang = Math.atan2(dz, -dy);
-  const off = Math.asin(Math.min(1, (A2 * Math.sin(Math.PI - elbowBend)) / reach));
-  for (const sx of [-1, 1]) {
-    const sh = new THREE.Group();
-    sh.position.set(sx * (chest + 0.015), 0.455, 0);
-    torso.add(sh);
-    sh.rotation.x = -(ang - off) - lean;
-    sh.rotation.z = sx * (road ? 0.04 : 0.12);
-    sh.add(new THREE.Mesh(limbGeo(A1, 0.05, 0.042), jerseyM));
-    if (road) sh.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.047, 0.05, 0.035, 12, 1, true), [0, -0.16, 0]), accentM)); // sleeve band
-    const el = new THREE.Group();
-    el.position.y = -A1;
-    el.rotation.x = -(Math.PI - elbowBend);
-    sh.add(el);
-    el.add(new THREE.Mesh(limbGeo(A2 - 0.02, 0.04, 0.031), road ? skinM : Math.random() < 0.5 ? skinM : jerseyM));
-    const hand = new THREE.Mesh(handGeo(1), road ? gloveM : skinM);
-    hand.position.y = -A2 + 0.02;
-    hand.rotation.x = 0.6;
-    el.add(hand);
+  hb.mesh.updateMatrixWorld(true);
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  for (const [S, sx] of [["L", 1], ["R", -1]]) {
+    const ua = B["upperArm" + S], fa = B["foreArm" + S], hd = B["hand" + S];
+    const shW = ua.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const A1 = fa.position.length(), A2 = hd.position.length() + 0.07;
+    const dy = grip.y - shW.y, dz = grip.z - shW.z;
+    const reach = Math.min(A1 + A2 - 0.01, Math.hypot(dy, dz));
+    const elbowBend = Math.acos(Math.max(-1, Math.min(1, (A1 * A1 + A2 * A2 - reach * reach) / (2 * A1 * A2))));
+    const ang = Math.atan2(dz, -dy);
+    const off = Math.asin(Math.min(1, (A2 * Math.sin(Math.PI - elbowBend)) / reach));
+    const parentLean = lean * 0.85;
+    ua.rotation.x = -(ang - off) - parentLean;
+    ua.rotation.z = sx * (road ? 0.0 : 0.06);
+    fa.rotation.x = -(Math.PI - elbowBend);
+    hd.rotation.x = 0.5;
   }
-  const legs = [];
-  const shoeM = road ? M(pick([0xf0f0f0, 0x111111, 0xe9a92c]), 0.35) : M(pick([0xe9e5dc, 0x1a1a1a, 0x3a7bd5, 0x4b3524]), 0.5);
-  const sockM = M(road ? pick([0xf2f2f2, 0x111111, accent]) : 0xf2f2f2, 0.8);
-  for (const sx of [-1, 1]) {
-    const hip = new THREE.Group();
-    hip.position.set(sx * 0.09, hipP.y, hipP.z);
-    root.add(hip);
-    hip.add(new THREE.Mesh(limbGeo(L1, 0.078, 0.055), shortsM));
-    if (road) hip.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.057, 0.059, 0.03, 12, 1, true), [0, -L1 * 0.62, 0]), M(0x050505, 0.5))); // shorts gripper
-    const kn = new THREE.Group();
-    kn.position.y = -L1;
-    hip.add(kn);
-    kn.add(new THREE.Mesh(limbGeo(L2, 0.054, 0.035), road ? skinM : shortsM));
-    kn.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.037, 0.039, road ? 0.11 : 0.05, 10, 1), [0, -L2 + 0.06, 0]), sockM));
-    const an = new THREE.Group();
-    an.position.y = -L2;
-    kn.add(an);
-    const shoe = new THREE.Mesh(shoeGeo(0.94, true), shoeM);
-    shoe.position.set(0, -0.045, -0.08);
-    an.add(shoe);
-    legs.push({ hip, kn, an });
-  }
+  const legs = [{ hip: B.thighL, kn: B.shinL, an: B.footL }, { hip: B.thighR, kn: B.shinR, an: B.footR }];
+  const L1 = B.shinL.position.length(), L2 = B.footL.position.length();
+  const hipJ = new THREE.Vector3(0, hipP.y + B.thighL.position.y, hipP.z + B.thighL.position.z);
   const bb = new THREE.Vector3(0, G.BB[1], G.BB[2]);
   const foot = new THREE.Vector3();
   return {
@@ -727,14 +624,14 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
         pedals[k].arm.rotation.x = k * Math.PI;
         pedals[k].pd.rotation.x = -(phase + k * Math.PI); // pedal stays level
         foot.set(0, bb.y + Math.sin(a) * 0.17 + 0.055, bb.z + Math.cos(a) * 0.17 - 0.04);
-        const sol = solve2Bone(hipP, foot, L1, L2, 1);
+        const sol = solve2Bone(hipJ, foot, L1, L2, 1);
         legs[k].hip.rotation.x = -sol.hip; // three.js: +x rotation swings a hanging limb backwards
         legs[k].kn.rotation.x = -sol.knee;
         // keep the foot flat on the pedal, with a little natural ankling
         legs[k].an.rotation.x = -(legs[k].hip.rotation.x + legs[k].kn.rotation.x) + Math.sin(a) * 0.12;
       }
-      torso.position.y = hipP.y + Math.sin(phase * 2) * 0.006;
-      torso.rotation.z = Math.sin(phase) * 0.02;
+      B.hips.position.y = hipP.y + Math.sin(phase * 2) * 0.005;
+      B.hips.rotation.z = Math.sin(phase) * 0.025;
     }
   };
 }

@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=83";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=83";
-import { BridgeUI } from "./ui.js?v=83";
-import { buildTraffic } from "./vehicles.js?v=83";
-import { DubaiAmbientAudio } from "./audio.js?v=83";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=84";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=84";
+import { BridgeUI } from "./ui.js?v=84";
+import { buildTraffic } from "./vehicles.js?v=84";
+import { DubaiAmbientAudio } from "./audio.js?v=84";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -446,14 +446,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=83")
+    fetch("./assets/models/bridge_paths.json?v=84")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=83",
+      "./assets/models/sundial_bridge.glb?v=84",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -511,7 +511,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=83").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=84").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -685,7 +685,7 @@ float sideReach() {
     const taken = [];
     // west steps sit under the west canopy; the east grandstand faces the park
     const zones = [
-      { lx0: 66, lx1: 118, n: 12 }
+      { lx0: 66, lx1: 118, n: 6 } // V26: fewer people, the user found the bridge crowded
     ];
     for (const z of zones) {
       let tries = 0, placed = 0;
@@ -1021,7 +1021,7 @@ float sideReach() {
     this.cycleCurves = curves.map((c) => c.curve);
     // V9: articulated road cyclists (spoked wheels, IK legs on the cranks)
     curves.forEach(({ curve, color }) => {
-      const n = 4; // V23: Dubai prefers calm, uncrowded scenes
+      const n = 3; // V26: calmer still (was 4)
       for (let i = 0; i < n; i++) {
         const rig = makeCyclist(color);
         this.scene.add(rig.group);
@@ -1041,7 +1041,7 @@ float sideReach() {
       const o = new THREE.Vector3(...df.origin);
       const ax = new THREE.Vector3(...df.axis).normalize();
       const lat = new THREE.Vector3(...df.lateral).normalize();
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 3; i++) { // V26: 3 deck walkers (was 6)
         const side = i % 2 === 0 ? df.nLeft + 0.75 : df.nLeft + 1.45;
         const dir = i % 3 === 0 ? -1 : 1;
         this.walkerAgents.push({
@@ -1098,30 +1098,62 @@ float sideReach() {
       m.position.copy(inLawn());
       this.plazaAgents.push({ mesh: m, target: inLawn(), mps: rnd(0.7, 1.15), idle: rnd(0, 4), phase: Math.random() * 6 });
     }
-    // parked bikes, nose to the glass, in short rows with rack hoops
-    const FACADE = [[49.9, 57.5], [53, 61.3], [55.2, 65.1], [56.7, 68.8], [57.7, 72.3], [58.5, 75.6], [58.9, 78.8], [59.2, 82], [59.2, 85.2], [59.1, 88.6], [58.7, 92.2], [58.2, 96.5], [57.5, 101.6], [56.1, 108.2]].map(([x, z]) => new THREE.Vector2(x, z));
-    const fc = new THREE.CatmullRomCurve3(FACADE.map((p) => new THREE.Vector3(p.x, 0, p.y)));
-    const rackM = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const hoop = new THREE.TorusGeometry(0.38, 0.022, 6, 18, Math.PI);
-    for (const [u0, u1] of [[0.08, 0.2], [0.27, 0.42], [0.5, 0.62], [0.7, 0.86]]) {
-      for (let u = u0; u <= u1; u += 0.0135) {
-        const p = fc.getPointAt(u), tn = fc.getTangentAt(u);
-        const inward = new THREE.Vector3(LC.x - p.x, 0, LC.y - p.z).normalize();
-        const base = p.clone().addScaledVector(inward, 1.55);
-        base.y = COURT_Y;
-        if (Math.random() < 0.82) {
-          const b = makeParkedBike(Math.random() < 0.7 ? "city" : "road");
-          b.position.copy(base).addScaledVector(tn, rnd(-0.05, 0.05));
-          b.lookAt(p.x, COURT_Y, p.z);
-          this.scene.add(b);
-        }
-        const h = new THREE.Mesh(hoop, rackM);
-        h.position.copy(base).addScaledVector(inward, -0.35);
-        h.position.y = COURT_Y;
-        h.lookAt(h.position.x + inward.x, COURT_Y, h.position.z + inward.z);
-        h.rotateY(Math.PI / 2);
-        this.scene.add(h);
+    // V26: no bikes along the curved glass facade any more (they blocked the DXBIKE entrance).
+    // Instead the lawn gets small round stools around low round tables, in loose clusters, as instanced meshes.
+    {
+      const clusters = [];
+      let tries = 0;
+      while (clusters.length < 7 && tries++ < 400) {
+        const t = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 0.78;
+        const c = new THREE.Vector2(LC.x + Math.cos(t) * LRX * r, LC.y + Math.sin(t) * LRZ * r);
+        if (clusters.some((q) => q.distanceTo(c) < 4.2)) continue;
+        clusters.push(c);
       }
+      const stoolGeo = new THREE.CylinderGeometry(0.2, 0.18, 0.42, 20);
+      stoolGeo.translate(0, 0.21, 0);
+      const cushGeo = new THREE.CylinderGeometry(0.205, 0.205, 0.035, 20);
+      cushGeo.translate(0, 0.437, 0);
+      const tabGeo = new THREE.CylinderGeometry(0.42, 0.34, 0.48, 28);
+      tabGeo.translate(0, 0.24, 0);
+      const stoolCols = [0xf1ede4, 0xd8c3a0, 0xc96f4a, 0x6d8f86, 0xe4b04a];
+      const nStools = clusters.length * 4;
+      const stoolM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+      const cushM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+      const tabM = new THREE.MeshStandardMaterial({ color: 0xece7dc, roughness: 0.5 });
+      const stools = new THREE.InstancedMesh(stoolGeo, stoolM, nStools);
+      const cush = new THREE.InstancedMesh(cushGeo, cushM, nStools);
+      const tabs = new THREE.InstancedMesh(tabGeo, tabM, clusters.length);
+      const mtx = new THREE.Matrix4(), col = new THREE.Color();
+      let k = 0;
+      clusters.forEach((c, ci) => {
+        mtx.makeTranslation(c.x, COURT_Y, c.y);
+        tabs.setMatrixAt(ci, mtx);
+        const n = 3 + (ci % 2);
+        const a0 = Math.random() * Math.PI;
+        c.seat = a0;
+        for (let j = 0; j < 4; j++) {
+          const a = a0 + (j / n) * Math.PI * 2 + (j ? rnd(-0.15, 0.15) : 0);
+          const rr = j < n ? 0.85 : 0; // a 3-stool table hides its fourth instance under the table
+          mtx.makeTranslation(c.x + Math.cos(a) * rr, j < n ? COURT_Y : COURT_Y - 1, c.y + Math.sin(a) * rr);
+          stools.setMatrixAt(k, mtx);
+          cush.setMatrixAt(k, mtx);
+          col.set(stoolCols[(ci + j) % stoolCols.length]);
+          cush.setColorAt(k, col);
+          stools.setColorAt(k, col.set(0xeeebe4));
+          k++;
+        }
+      });
+      for (const im of [stools, cush, tabs]) { im.castShadow = true; im.receiveShadow = true; this.scene.add(im); }
+      this.lawnClusters = clusters;
+      // a few people sitting on the stools
+      clusters.slice(0, 3).forEach((c, ci) => {
+        const rig = makePedestrian({ arab: 0.4 });
+        const a = c.seat;
+        rig.group.position.set(c.x + Math.cos(a) * 0.85, COURT_Y + 0.455, c.y + Math.sin(a) * 0.85);
+        rig.group.lookAt(c.x, rig.group.position.y, c.y);
+        rig.sit(0, 0, 0.6, ci * 3.3);
+        this.scene.add(rig.group);
+      });
     }
   }
 
