@@ -7,7 +7,7 @@
 // Static parts sharing a material are baked into one geometry to keep draw calls low.
 import * as THREE from "three";
 import { mergeGeometries as _merge } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildHuman } from "./humans.js?v=84";
+import { buildHuman, solveArmIK } from "./humans.js?v=86";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -326,7 +326,10 @@ export function makePedestrian(opts = {}) {
     height: H,
     update(phase, speed = 1.3) {
       const a = Math.min(1.2, speed / 1.3) * stride;
+      B.hips.position.x = 0;
+      B.spine.rotation.z = 0; B.chest.rotation.x = 0; B.chest.rotation.z = 0;
       for (let k = 0; k < 2; k++) {
+        legs[k].hip.rotation.y = legs[k].hip.rotation.z = 0;
         const p = phase + k * Math.PI;
         const sw = Math.sin(p);
         legs[k].hip.rotation.x = -sw * 0.38 * a;
@@ -348,6 +351,29 @@ export function makePedestrian(opts = {}) {
       B.spine.rotation.x = 0.03;
       B.head.rotation.y = Math.sin(phase) * 0.05 * a;
       B.head.rotation.x = phoneArm ? 0.38 : 0;
+    },
+    // V26: standing idle — breathing, weight shifting from foot to foot, glancing around, talking with the hands
+    idle(t, seed = 0, talk = 0.5) {
+      const w = Math.sin(t * 0.45 + seed * 2.1);
+      B.hips.position.y = hipY - 0.012 - Math.abs(w) * 0.008;
+      B.hips.position.x = w * 0.025;
+      B.hips.rotation.set(0, Math.sin(t * 0.2 + seed) * 0.08, -w * 0.035);
+      B.spine.rotation.set(0.02 + Math.sin(t * 1.6 + seed) * 0.012, 0, w * 0.03);
+      B.chest.rotation.set(Math.sin(t * 1.6 + seed) * 0.015, Math.sin(t * 0.3 + seed * 3) * 0.06, w * 0.015);
+      for (let k = 0; k < 2; k++) {
+        const load = k === 0 ? Math.max(0, w) : Math.max(0, -w); // the unloaded leg relaxes its knee
+        legs[k].hip.rotation.set(-0.04 * (1 - load), 0, (k ? -1 : 1) * 0.03 - w * 0.035);
+        legs[k].kn.rotation.x = 0.12 * (1 - load);
+        legs[k].an.rotation.x = -0.06 * (1 - load);
+        const gst = talk * Math.max(0, Math.sin(t * 1.3 + seed * 5 + k * 2.2)) ** 4;
+        if (arms[k] === phoneArm) { arms[k].sh.rotation.x = -0.3; arms[k].el.rotation.x = -1.35; }
+        else {
+          arms[k].sh.rotation.x = -0.05 - gst * 0.55 + Math.sin(t * 0.7 + seed + k) * 0.03;
+          arms[k].el.rotation.x = -0.2 - gst * 0.9;
+        }
+      }
+      B.head.rotation.y = Math.sin(t * 0.37 + seed * 1.7) * 0.45 * (0.6 + 0.4 * Math.sin(t * 0.11 + seed));
+      B.head.rotation.x = phoneArm ? 0.38 : Math.sin(t * 2.1 + seed * 4) * 0.03 * talk;
     },
     // seated on a step edge (pelvis on the tread, shins hanging over the nosing), chatting.
     sit(t, look = 0, talk = 0.5, seed = 0) {
@@ -486,6 +512,56 @@ function solve2Bone(hip, foot, L1, L2, bendSign = 1) {
 // ---------------------------------------------------------------------------
 // Cyclist · style "road" (sport rider, drop bars) or "city" (upright, casual clothes)
 // ---------------------------------------------------------------------------
+
+// V26 · a proper vented road / commuter helmet: tapered shell, five vent channels, rear cradle, straps and buckle
+function makeHelmet(road, col) {
+  const g = new THREE.Group();
+  const shell = new THREE.SphereGeometry(0.13, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const hp = shell.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
+    // elongate and taper towards the back, flatten the crown a little, sharpen the brow
+    if (z < 0) { z *= road ? 1.38 : 1.2; y -= (road ? 0.028 : 0.012) * (-z / 0.17) ** 2; x *= 1 - 0.18 * (-z / 0.17); }
+    else z *= 1.08;
+    y *= 0.86;
+    // vent channels: five grooves running front to back on top
+    const top = y / 0.11;
+    if (top > 0.35) {
+      const k = Math.abs(Math.sin((x / 0.13) * Math.PI * 2.5));
+      if (k < 0.3) { x *= 0.95; y *= 0.95; z *= 0.97; }
+    }
+    hp.setXYZ(i, x * 0.93, y, z);
+  }
+  shell.computeVertexNormals();
+  g.add(new THREE.Mesh(bake(shell, [0, 0.112, -0.012]), M(col, 0.32, 0.05)));
+  // dark inner liner visible at the rim + the rear cradle
+  const rim = new THREE.TorusGeometry(0.122, 0.009, 6, 32);
+  const rp = rim.attributes.position;
+  for (let i = 0; i < rp.count; i++) { const z = rp.getY(i); rp.setY(i, 0); rp.setZ(i, z < 0 ? z * (road ? 1.36 : 1.18) : z * 1.08); }
+  rim.rotateX(-Math.PI / 2);
+  const dark = [bake(rim, [0, 0.112, -0.012], [0.08, 0, 0], [0.93, 1, 1]),
+    bake(new THREE.TorusGeometry(0.085, 0.006, 4, 16, Math.PI), [0, 0.065, -0.11], [0.2, 0, Math.PI], [1, 0.6, 1])];
+  for (let k = 0; k < 5; k++) {
+    const x = (k - 2) * 0.042;
+    dark.push(bake(new THREE.CapsuleGeometry(0.008, road ? 0.1 : 0.07, 3, 6), [x * 0.93, 0.205 - Math.abs(x) * 0.5, -0.02], [Math.PI / 2 - 0.15, 0, 0]));
+  }
+  for (const sx of [-1, 1]) {
+    dark.push(tube([sx * 0.105, 0.1, 0.035], [sx * 0.07, 0.0, 0.035], 0.004, 0.004, 4));
+    dark.push(tube([sx * 0.108, 0.095, -0.06], [sx * 0.07, 0.0, 0.035], 0.004, 0.004, 4));
+  }
+  dark.push(bake(new THREE.BoxGeometry(0.03, 0.016, 0.012), [0, -0.035, 0.065]));
+  g.add(new THREE.Mesh(mergeGeometries(dark), M(0x141518, 0.6)));
+  if (road) {
+    // wrap sport glasses
+    const lens = new THREE.CylinderGeometry(0.104, 0.104, 0.036, 24, 1, true, -Math.PI * 0.4, Math.PI * 0.8);
+    g.add(new THREE.Mesh(bake(lens, [0, 0.05, 0.003], [0, 0, 0], [0.9, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x5a2a0a, 0x2a4a2a]), 0.05, 0.9)));
+  } else {
+    // short visor on commuter helmets
+    g.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.12, 0.12, 0.006, 20, 1, false, -0.9, 1.8), [0, 0.12, 0.012], [0.25, 0, 0], [0.93, 1, 1.1]), M(col, 0.4)));
+  }
+  return g;
+}
+
 export function makeCyclist(lampColor = 0xffffff, style = "road") {
   const road = style !== "city";
   const G = bikeGeos(road ? "road" : "city");
@@ -535,7 +611,6 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
 
   // rider · V26: one skinned body posed on the bike (IK legs on the pedals, arms on the hoods / grips)
   const hipP = new THREE.Vector3(0, road ? 0.98 : 1.0, road ? -0.27 : -0.25);
-  const lean = road ? 0.95 : 0.3;
   const female = Math.random() < 0.35;
   const skinC = pick(SKIN);
   const jerseyC = road ? jerseyCol : pick(TOPS);
@@ -543,70 +618,44 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
     s: 1, female, build: Math.random(), sleeve: road ? "short" : Math.random() < 0.5 ? "short" : "long",
     legwear: road ? "shorts" : Math.random() < 0.4 ? "shorts" : "long", neckline: !road,
     colors: { skin: skinC, top: jerseyC, bottom: road ? 0x111317 : pick(BOTTOMS), shoe: road ? pick([0xf0f0f0, 0x111111, 0xe9a92c]) : pick([0xe9e5dc, 0x1a1a1a, 0x3a7bd5, 0x4b3524]),
-      belt: null, sock: road ? pick([0xf2f2f2, 0x111111, accent]) : 0xf2f2f2, sockTop: road ? 0.21 : 0.16 }
+      belt: null, sock: road ? pick([0xf2f2f2, 0x111111, accent]) : 0xf2f2f2, sockTop: road ? 0.21 : 0.16,
+      sleeve: road && Math.random() < 0.6 ? accent : undefined, cuff: road ? 0xf2f2f2 : undefined, side: road ? accent : undefined }
   });
   const B = hb.bones;
   root.add(hb.mesh);
   B.hips.position.copy(hipP);
-  // spread the forward lean over the spine
-  B.spine.rotation.x = lean * 0.45;
-  B.chest.rotation.x = lean * 0.4;
-  B.neck.rotation.x = -lean * 0.35;
-  B.head.rotation.x = -lean * 0.55 + (road ? 0.1 : 0.05);
-  if (road) {
-    // jersey side stripe + chest band (thin accent panels on the chest bone)
-    const deco = [bake(new THREE.TorusGeometry(0.168, 0.016, 6, 32), [0, 0.1, 0.002], [Math.PI / 2, 0, 0], [1, 0.7, 1])];
-    B.chest.add(new THREE.Mesh(mergeGeometries(deco), accentM));
-  } else if (Math.random() < 0.4) {
+  // spread the forward lean over the spine (road: back ~45° to the ground, city: upright-ish)
+  const pelvis = road ? 0.45 : 0.16;
+  B.hips.rotation.x = pelvis;
+  B.spine.rotation.x = road ? 0.36 : 0.1;
+  B.chest.rotation.x = road ? 0.16 : 0.06;
+  B.neck.rotation.x = road ? -0.48 : -0.14;
+  B.head.rotation.x = road ? -0.42 : -0.14;
+  if (!road && Math.random() < 0.4) {
     B.chest.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.27, 0.34, 0.12), [0, 0.02, -0.18]), M(pick([0x2b2b2b, 0x3d4a5c, 0x6b4a2e]), 0.7)));
   }
   const riderSkinM = M(skinC, 0.62);
   const helmeted = road || Math.random() < 0.55;
   const head = headGroup(riderSkinM, M(pick(HAIR)), helmeted ? "helmet" : female ? pick(["long", "bun"]) : "short", { sunglasses: !road && Math.random() < 0.3 });
   head.position.y = -0.015;
-  if (helmeted) {
-    const hc = pick([0xf2f2f2, 0x111111, 0xd7402a, 0x1f5fbf, 0xe9a92c]);
-    const shell = new THREE.SphereGeometry(0.128, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
-    const hp = shell.attributes.position;
-    for (let i = 0; i < hp.count; i++) {
-      const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
-      const groove = Math.abs(Math.sin(x * 38)) < 0.25 && y > 0.06 ? 0.93 : 1;
-      hp.setXYZ(i, x * groove, y * groove, z < 0 ? z * 1.22 : z * 1.05);
-    }
-    shell.computeVertexNormals();
-    head.add(new THREE.Mesh(bake(shell, [0, 0.112, -0.012], [0, 0, 0], [0.92, 0.9, 1.0]), M(hc, 0.35)));
-    head.add(new THREE.Mesh(mergeGeometries([-1, 1].map((sx) => tube([sx * 0.09, 0.13, 0.0], [sx * 0.06, 0.03, 0.04], 0.004, 0.004, 4))), M(0x111111, 0.6)));
-    if (road) {
-      const lens = new THREE.CylinderGeometry(0.106, 0.106, 0.038, 24, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
-      head.add(new THREE.Mesh(bake(lens, [0, 0.122, -0.008], [0, 0, 0], [0.92, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x3a1a0a]), 0.05, 0.9)));
-    }
-  }
+  if (helmeted) head.add(makeHelmet(road, road ? pick([0xf2f2f2, 0x111111, jerseyCol, accent]) : pick([0xf2f2f2, 0x111111, 0xd7402a, 0x1f5fbf, 0xe9a92c, 0x6d8f86])));
   B.head.add(head);
   if (road) {
-    // gloves
-    for (const h of [B.handL, B.handR]) h.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.04, 10, 8), [0, -0.07, 0.005], [0, 0, 0], [1.05, 1.5, 0.55]), gloveM));
+    // fingerless gloves
+    for (const h of [B.handL, B.handR]) h.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.036, 10, 8), [0, -0.06, 0.004], [0, 0, 0], [1.08, 1.25, 0.6]), gloveM));
   }
   root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
 
-  // arms: solve in the bike's y-z plane against the leaned shoulder positions
-  const grip = road ? new THREE.Vector3(0, 0.95, 0.56) : new THREE.Vector3(0, 1.0, 0.33);
-  hb.mesh.updateMatrixWorld(true);
+  // arms: two-bone IK onto the brake hoods / grips, elbows slightly out and down
   root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const armIK = [];
   for (const [S, sx] of [["L", 1], ["R", -1]]) {
-    const ua = B["upperArm" + S], fa = B["foreArm" + S], hd = B["hand" + S];
-    const shW = ua.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-    const A1 = fa.position.length(), A2 = hd.position.length() + 0.07;
-    const dy = grip.y - shW.y, dz = grip.z - shW.z;
-    const reach = Math.min(A1 + A2 - 0.01, Math.hypot(dy, dz));
-    const elbowBend = Math.acos(Math.max(-1, Math.min(1, (A1 * A1 + A2 * A2 - reach * reach) / (2 * A1 * A2))));
-    const ang = Math.atan2(dz, -dy);
-    const off = Math.asin(Math.min(1, (A2 * Math.sin(Math.PI - elbowBend)) / reach));
-    const parentLean = lean * 0.85;
-    ua.rotation.x = -(ang - off) - parentLean;
-    ua.rotation.z = sx * (road ? 0.0 : 0.06);
-    fa.rotation.x = -(Math.PI - elbowBend);
-    hd.rotation.x = 0.5;
+    const t = road ? new THREE.Vector3(sx * 0.2, 0.95, 0.555) : new THREE.Vector3(sx * 0.255, 1.0, 0.33);
+    const p = road ? new THREE.Vector3(sx * 0.55, 0.6, 0.1) : new THREE.Vector3(sx * 0.6, 0.6, 0.0);
+    solveArmIK(B, S, root.localToWorld(t.clone()), root.localToWorld(p.clone()), 0.06);
+    const r = new THREE.Euler(road ? 0.9 : 1.2, 0, sx * -0.2);
+    B["hand" + S].rotation.copy(r);
+    armIK.push({ S, t, p, r });
   }
   const legs = [{ hip: B.thighL, kn: B.shinL, an: B.footL }, { hip: B.thighR, kn: B.shinR, an: B.footR }];
   const L1 = B.shinL.position.length(), L2 = B.footL.position.length();
@@ -625,13 +674,18 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
         pedals[k].pd.rotation.x = -(phase + k * Math.PI); // pedal stays level
         foot.set(0, bb.y + Math.sin(a) * 0.17 + 0.055, bb.z + Math.cos(a) * 0.17 - 0.04);
         const sol = solve2Bone(hipJ, foot, L1, L2, 1);
-        legs[k].hip.rotation.x = -sol.hip; // three.js: +x rotation swings a hanging limb backwards
+        legs[k].hip.rotation.x = -sol.hip - pelvis; // (relative to the pitched pelvis) three.js: +x rotation swings a hanging limb backwards
         legs[k].kn.rotation.x = -sol.knee;
         // keep the foot flat on the pedal, with a little natural ankling
-        legs[k].an.rotation.x = -(legs[k].hip.rotation.x + legs[k].kn.rotation.x) + Math.sin(a) * 0.12;
+        legs[k].an.rotation.x = -(legs[k].hip.rotation.x + pelvis + legs[k].kn.rotation.x) + Math.sin(a) * 0.12;
       }
       B.hips.position.y = hipP.y + Math.sin(phase * 2) * 0.005;
       B.hips.rotation.z = Math.sin(phase) * 0.025;
+      if (B.hips.rotation.z !== 0) {
+        // keep the hands on the bars while the pelvis rocks
+        root.updateMatrixWorld(true);
+        for (const ik of armIK) solveArmIK(B, ik.S, root.localToWorld(ik.t.clone()), root.localToWorld(ik.p.clone()), 0.06), B["hand" + ik.S].rotation.copy(ik.r);
+      }
     }
   };
 }

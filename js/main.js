@@ -7,11 +7,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=84";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=84";
-import { BridgeUI } from "./ui.js?v=84";
-import { buildTraffic } from "./vehicles.js?v=84";
-import { DubaiAmbientAudio } from "./audio.js?v=84";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=86";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=86";
+import { BridgeUI } from "./ui.js?v=86";
+import { buildTraffic } from "./vehicles.js?v=86";
+import { DubaiAmbientAudio } from "./audio.js?v=86";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -145,6 +145,13 @@ class SundialBridgeApp {
     });
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.65 : 2.0));
+    // V27: after a lost GPU context the baked environment and canvas textures are gone (dark bridge, no sun): reload once
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      const last = Number(sessionStorage.getItem("ctxReload") || 0);
+      if (Date.now() - last < 60000) return;
+      sessionStorage.setItem("ctxReload", String(Date.now()));
+      location.reload();
+    });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = MOOD_PRESETS.night.exposure;
@@ -262,14 +269,14 @@ class SundialBridgeApp {
     this.scene.add(this.sunLight);
 
     // Half-Cyan (West) / Half-Gold (East) Blue-Hour Colored PointLight Bounce Washes (matching image71/72)
+    // V27: the two gold washes were removed, they burnt white patches into the gold lattice; the LED lines carry the light
     const addWash = (lx, ly, lz, color, baseIntensity, distance) => {
       const pt = new THREE.PointLight(color, baseIntensity, distance, 1.45);
       pt.position.copy(rotLocalVec(lx, ly, lz));
       this.scene.add(pt);
       this.washLights.push({ light: pt, base: baseIntensity });
     };
-    addWash(78, -10, 13, 0xff9420, 195, 145);    // East Amphitheater Gold Wash
-    addWash(94, -52, 9, 0xff8618, 145, 125);     // East Terraced Park Gold Spill
+    addWash(88, -37, 7.5, 0xffc890, 70, 40);     // warm lamp glow over the DXBIKE lawn, out of reach of the lattice
     // V19: coloured spill from under the main span onto the E44, cyan west of the arch, amber east
     // V19: coloured light spilling onto the ground is drawn as soft additive pools (point lights
     // made hard specular hot spots on the glossy asphalt)
@@ -295,6 +302,7 @@ class SundialBridgeApp {
     addPool(-84, 10, -0.1, 80, 50, 0x0a7dff, 0.55);   // under the west prow
     addPool(-32, -2, -0.15, 50, 34, 0x0a86ff, 0.6);  // under the west half of the span
     addPool(2, 2, -0.15, 56, 34, 0xff7a12, 0.6);     // under the east half of the span
+    addPool(88, -37, 0.72, 50, 44, 0xffb878, 0.2);     // DXBIKE lawn
     addPool(62, -6, 0.3, 70, 40, 0xff7a12, 0.25);     // east wing over the park edge
   }
 
@@ -446,14 +454,14 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=84")
+    fetch("./assets/models/bridge_paths.json?v=86")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=84",
+      "./assets/models/sundial_bridge.glb?v=86",
       (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
@@ -511,7 +519,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=84").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=86").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -556,7 +564,7 @@ if (rimSolid > 0.5) { diffuseColor = vec4(uRimCol, 1.0); }
     if (!this.sideGlowU) {
       this.sideGlowU = {
         uSideK: { value: 0.0 },
-        uSideCyan: { value: new THREE.Color(0x0078ff) },
+        uSideCyan: { value: new THREE.Color(0x00a4ff) },
         uSideAmber: { value: new THREE.Color(0xff6a08) },
         uSideWhite: { value: new THREE.Color(0xcfe6ff) },
         uSideArch: { value: -16.0 },
@@ -599,62 +607,40 @@ float sideReach() {
     mat.needsUpdate = true;
   }
 
-  // V22: the parapet light bands are only 4-5 cm tall. From the E44 they shrink below one pixel and
-  // shimmer as the car moves. Grow each band vertically to at least ~1.5 px and dim it by the same
-  // factor, so far away it keeps the same colour and brightness but no longer aliases; up close it is
-  // unchanged.
+  // V27: every LED line is one long tube (radius in uv.x). Far away a 6-11 cm tube drops below one pixel and
+  // breaks into dashes, so each tube is grown along its normals to stay at least ~1.6 px thick on screen, with
+  // only a slight dimming. Up close it keeps its real size.
   widenDistantBands(root) {
     this.bandPix = { value: 0.001 };
-    const cache = new Map();
+    const done = new Set();
     root.traverse((o) => {
-      if (!o.isMesh || !/LED_Band/.test(o.name)) return;
-      const g = o.geometry;
-      const pos = g.attributes.position;
-      const idx = g.index ? g.index.array : null;
-      const nv = pos.count;
-      const side = new Float32Array(nv), half = new Float32Array(nv);
-      const tri = idx ? idx.length / 3 : nv / 3;
-      for (let t = 0; t < tri; t++) {
-        const ii = [0, 1, 2].map((j) => (idx ? idx[t * 3 + j] : t * 3 + j));
-        const ys = ii.map((i) => pos.getY(i));
-        const lo = Math.min(...ys), hi = Math.max(...ys);
-        const mid = (lo + hi) / 2;
-        for (const i of ii) {
-          side[i] = pos.getY(i) >= mid ? 1 : -1;
-          half[i] = Math.max(half[i], (hi - lo) / 2);
-        }
-      }
-      g.setAttribute("aBandSide", new THREE.BufferAttribute(side, 1));
-      g.setAttribute("aBandHalf", new THREE.BufferAttribute(half, 1));
-      const orig = o.material;
-      let m = cache.get(orig);
-      if (!m) {
-        m = orig.clone();
-        const prev = orig.onBeforeCompile;
-        const U = this.bandPix;
-        m.onBeforeCompile = (sh, r) => {
-          if (prev) prev(sh, r);
-          sh.uniforms.uBandPix = U;
-          sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nattribute float aBandSide;\nattribute float aBandHalf;\nuniform float uBandPix;\nvarying float vBandK;")
-            .replace("#include <begin_vertex>", `#include <begin_vertex>
+      if (!o.isMesh || !/LED_(Lines|Soffit)/.test(o.name) || done.has(o.material)) return;
+      const m = o.material;
+      done.add(m);
+      const prev = m.onBeforeCompile;
+      const U = this.bandPix;
+      m.onBeforeCompile = (sh, r) => {
+        if (prev) prev(sh, r);
+        sh.uniforms.uBandPix = U;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec2 aLed;\nuniform float uBandPix;\nvarying float vBandK;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
 {
   vec3 wpB = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  float pixW = length(cameraPosition - wpB) * uBandPix;
-  float want = max(aBandHalf, pixW * 0.8);
-  transformed.y += aBandSide * (want - aBandHalf);
-  vBandK = aBandHalf / max(want, 1e-4);
+  float want = max(aLed.x, length(cameraPosition - wpB) * uBandPix * 0.8);
+  transformed += normal * (want - aLed.x);
+  vBandK = pow(aLed.x / want, 0.3);
 }`);
-          sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying float vBandK;")
-            .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb *= vBandK;");
-        };
-        const pk = orig.customProgramCacheKey ? orig.customProgramCacheKey.bind(orig) : () => "";
-        m.customProgramCacheKey = () => pk() + "|bandwiden";
-        cache.set(orig, m);
-        if (this.groups.ledLines.includes(orig)) this.groups.ledLines.push(m);
-      }
-      o.material = m;
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying float vBandK;")
+          .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb *= vBandK;");
+      };
+      const pk = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => "";
+      m.customProgramCacheKey = () => pk() + "|ledtube";
+      m.needsUpdate = true;
+    });
+    root.traverse((o) => {
+      if (o.isMesh && done.has(o.material)) o.geometry.setAttribute("aLed", o.geometry.attributes.uv);
     });
   }
 
@@ -821,7 +807,7 @@ float sideReach() {
         mat.roughnessMap = tex.cycleRough;
         mat.needsUpdate = true;
         this.groups.cycle.push(mat);
-        this.applySideGlow(mat, "add", 2.6);
+        this.applySideGlow(mat, "add", 1.35);
       } else if (mName.includes("Mat_Sidewalk_Amber")) {
         mat.map = tex.sideColor;
         mat.roughnessMap = tex.sideRough;
@@ -873,6 +859,8 @@ float sideReach() {
         mat.color.set(0xe4f0ff);
         mat.emissive = new THREE.Color(0xcce4ff);
         mat.emissiveIntensity = 2.5;
+        mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
+        obj.castShadow = false;
         this.groups.ledArch.push(mat);
       } else if (mName.includes("Mat_Warm_Interior")) {
         mat.emissive = new THREE.Color(0xffb454);
@@ -1153,6 +1141,7 @@ float sideReach() {
         rig.group.lookAt(c.x, rig.group.position.y, c.y);
         rig.sit(0, 0, 0.6, ci * 3.3);
         this.scene.add(rig.group);
+        (this.lawnSitters ||= []).push({ rig, look: 0, talk: 0.7, seed: ci * 3.3 });
       });
     }
   }
@@ -1209,7 +1198,7 @@ float sideReach() {
     const on = this.follow?.kind === "drive" && (this.currentMoodId === "sunset" || this.currentMoodId === "sunrise");
     if (this.skyUniforms) this.skyUniforms.uDisc.value = on ? 0 : this.skyDiscBase || 0;
     if (!on) {
-      if (this.driveSun) this.driveSun.visible = false;
+      if (this.driveSun) this.driveSun.visible = this.driveHalo.visible = false;
       return;
     }
     if (!this.driveSun) {
@@ -1230,28 +1219,36 @@ float sideReach() {
       this.driveSun = new THREE.Sprite(mat);
       this.driveSun.renderOrder = -1;
       this.scene.add(this.driveSun);
+      // V27: wide warm halo that washes over the skyline behind the arch, so the disc reads as the real sun
+      const hc = document.createElement("canvas");
+      hc.width = hc.height = 256;
+      const hx = hc.getContext("2d");
+      const hg = hx.createRadialGradient(128, 128, 0, 128, 128, 128);
+      for (let i = 0; i <= 12; i++) hg.addColorStop(i / 12, `rgba(255,${Math.round(214 - i * 5)},${Math.round(150 - i * 6)},${(0.75 * Math.pow(1 - i / 12, 2.6)).toFixed(3)})`);
+      hx.fillStyle = hg;
+      hx.fillRect(0, 0, 256, 256);
+      const ht = new THREE.CanvasTexture(hc);
+      ht.colorSpace = THREE.SRGBColorSpace;
+      this.driveHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: ht, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+      this.driveHalo.renderOrder = -2;
+      this.scene.add(this.driveHalo);
     }
+    // V27: the sun is kept on the live line of sight through the arch opening (sunrise: upper half of the opening),
+    // at a constant apparent size. Close to the bridge the direction is frozen so the car drives past it naturally.
     const sunset = this.currentMoodId === "sunset";
-    const key = this.currentMoodId + (this.follow.lane?.northbound ? "n" : "s");
-    if (this.driveSunKey !== key) {
-      this.driveSunKey = key;
-      const d = this.sunFrameDir(this.currentMoodId);
-      const hump = new THREE.Vector3(-13.3, sunset ? 14.6 : 15.4, -11.0);
-      if (sunset) {
-        this.driveSun.position.copy(hump).addScaledVector(d, 140);
-        this.driveSun.scale.setScalar(46);
-      } else {
-        // V23: the morning sun sits higher, far out in the sky, so the skyline towers pass in front of it
-        const dd = d.clone();
-        dd.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.dawnSunAz ?? -6));
-        const el = THREE.MathUtils.degToRad(this.dawnSunEl ?? 10);
-        dd.y = 0; dd.normalize(); dd.multiplyScalar(Math.cos(el)); dd.y = Math.sin(el);
-        this.driveSun.position.copy(hump).addScaledVector(dd, 2600);
-        this.driveSun.scale.setScalar(310);
-      }
-      this.driveSun.material.color.set(sunset ? 0xffc9a0 : 0xfff0dc);
-      this.driveSun.material.opacity = sunset ? 0.95 : 0.8;
-    }
+    const cam = this.camera.position;
+    const aim = (this._sunAim ||= new THREE.Vector3()).set(-13.3, sunset ? 14.6 : 16.6, -11.0).sub(cam);
+    const flat = Math.hypot(aim.x, aim.z);
+    const ahead = this.follow.s < this.follow.lane.path.len / 2;
+    this._sunDir ||= new THREE.Vector3();
+    if (ahead && flat > 42) { this._sunDir.copy(aim).normalize(); this._sunDist = aim.length() + 140; }
+    this.driveSun.position.copy(cam).addScaledVector(this._sunDir, this._sunDist || 340);
+    this.driveSun.scale.setScalar((this._sunDist || 340) * (sunset ? 0.13 : 0.15));
+    this.driveSun.material.color.set(sunset ? 0xffc9a0 : 0xfff0dc);
+    this.driveSun.material.opacity = sunset ? 0.95 : 1.0;
+    this.driveHalo.position.copy(this.driveSun.position);
+    this.driveHalo.scale.setScalar((this._sunDist || 340) * 0.5);
+    this.driveHalo.visible = !sunset;
     this.driveSun.visible = true;
   }
 
@@ -1367,11 +1364,13 @@ float sideReach() {
     // V11 even architectural lighting: road pools, steady street/path lights, soft shell uplight
     const night = moodId === "night";
     const dusk = moodId === "sunset";
-    this.groups.heroRoad.forEach((r) => (r.emissiveIntensity = night ? 0.05 : dusk ? 0.035 : 0.0));
+    this.groups.heroRoad.forEach((r) => {
+      r.emissiveIntensity = night ? 0.05 : dusk ? 0.035 : 0.0;
+    });
     this.groups.streetLamps.forEach((l) => (l.emissiveIntensity = night ? 1.6 : dusk ? 1.0 : 0.15));
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
-    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.8 : dusk ? 1.3 : 0.0));
+    this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.3 : dusk ? 1.3 : 0.0));
     if (this.sideGlowU) this.sideGlowU.uSideK.value = night ? (m.shellSideGlow ?? 0.0) : 0.0;
     (this.lightPools || []).forEach((lp) => { lp.mat.opacity = night ? lp.base : 0; lp.mat.visible = night; });
     this.groups.shell.forEach((sm) => {
@@ -1413,7 +1412,7 @@ float sideReach() {
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
       } else if (moodId === "sunrise") {
         this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
-        this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
+        this.groups.highway.forEach((m2) => (m2.roughness = 2.6)); // V27: no glaring sun patch in the morning (multiplies the roughness map)
       } else {
         this.groups.highway.forEach((m2) => (m2.roughness = 0.78));
         // V19: deep night like the renderings: dark massing so only the bridge light reads
@@ -1561,12 +1560,13 @@ float sideReach() {
     }
 
     for (const st of this.stepSitters || []) st.rig.sit(elapsed, st.look, st.talk, st.seed);
+    for (const st of this.lawnSitters || []) st.rig.sit(elapsed, st.look, st.talk, st.seed);
 
     // DXBIKE court strollers
     for (const pa of this.plazaAgents || []) {
       if (pa.idle > 0) {
         if (pa.idle !== Infinity) pa.idle -= dt;
-        pa.mesh.userData.rig?.update(pa.phase, 0);
+        pa.mesh.userData.rig?.idle?.(elapsed, pa.seed ?? (pa.seed = Math.random() * 10), pa.idle === Infinity ? 0.8 : 0.2);
         continue;
       }
       const d = new THREE.Vector3().subVectors(pa.target, pa.mesh.position);

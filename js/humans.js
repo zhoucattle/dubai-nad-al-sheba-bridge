@@ -240,8 +240,22 @@ export function buildHuman(o = {}) {
     } else {
       ws = names.map((nm) => {
         const d = segDist(p, startOf[nm] || A(nm), tipOf[nm]);
-        return 1 / Math.pow(d + g(0.012), 4);
+        let w = 1 / Math.pow(d + g(0.012), 4);
+        // torso skin follows the arm only right at the top of the shoulder, so a raised arm doesn't drag the chest
+        if (part === 0 && nm.startsWith("upperArm")) {
+          const ty = Math.max(0, Math.min(1, (p.y - g(1.35)) / g(0.08)));
+          const tx = Math.max(0, Math.min(1, (Math.abs(p.x) - g(0.12)) / g(0.06)));
+          w *= ty * tx * 0.5;
+        }
+        if (part === 0 && nm.startsWith("thigh") && p.y > g(0.95)) w *= 0.2;
+        return w;
       });
+      if (part === 2) {
+        // deltoid cap: a smooth blend chest -> upper arm across the shoulder
+        const t = Math.max(0, Math.min(1, (Math.abs(p.x) - g(0.11)) / (shX - g(0.09))));
+        const tt = t * t * (3 - 2 * t);
+        ws = [1 - tt, tt];
+      }
     }
     const order = ws.map((w, k) => [w, k]).sort((a, b) => b[0] - a[0]).slice(0, 4);
     const sum = order.reduce((t, x) => t + x[0], 0) || 1;
@@ -257,7 +271,8 @@ export function buildHuman(o = {}) {
     else if (part === 8) c = C.bottom;
     else if (part === 3) {
       const t = (g(1.41) - p.y) / g(0.51); // 0 shoulder -> 1 wrist
-      c = o.sleeve === "none" ? C.skin : o.sleeve === "short" ? (t > 0.33 ? C.skin : C.top) : t > 0.96 ? C.skin : C.top;
+      const sl = C.sleeve ?? C.top;
+      c = o.sleeve === "none" ? C.skin : o.sleeve === "short" ? (t > 0.36 ? C.skin : t > 0.3 ? (C.cuff ?? sl) : sl) : t > 0.96 ? C.skin : sl;
     } else if (part === 5) {
       const lw = o.legwear || "long";
       c = lw === "bare" ? C.skin : lw === "shorts" ? (y < 0.62 ? (y < (C.sockTop ?? 0) ? C.sock : C.skin) : C.bottom) : (y < 0.125 ? C.sock || C.bottom : C.bottom);
@@ -269,7 +284,9 @@ export function buildHuman(o = {}) {
       if (o.robe) c = C.top;
       // open neckline
       if (y > 1.455 && !o.robe && o.neckline !== false) c = C.skin;
-    } else if (part === 2) c = o.sleeve === "none" ? C.skin : C.top;
+    } else if (part === 2) c = o.sleeve === "none" ? C.skin : (C.sleeve ?? C.top);
+    // side panels (cycling jerseys): a band of a second colour down both flanks
+    if (C.side != null && (part === 0) && y > 1.0 && y < 1.42 && Math.abs(p.x) > g(0.12) && Math.abs(p.z) < g(0.07)) c = C.side;
     col.set(c);
     // a little ambient occlusion: darker under the arms, at the crotch and toward the soles
     let ao = 1;
@@ -300,4 +317,36 @@ let BODY_MAT_DS = null;
 function bodyMaterialDS() {
   if (!BODY_MAT_DS) BODY_MAT_DS = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
   return BODY_MAT_DS;
+}
+
+// Two-bone IK for an arm (upperArm -> foreArm -> hand) toward a target in world space, elbow bending toward `pole`.
+// All bones are built with identity rest rotations, so each bone is simply aimed at its child's new position.
+const _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+function aimBone(bone, child, targetW) {
+  bone.quaternion.identity();
+  bone.updateMatrixWorld(true);
+  const parentInv = _m.copy(bone.parent.matrixWorld).invert();
+  const tl = targetW.clone().applyMatrix4(parentInv).sub(bone.position).normalize();
+  const rest = child.position.clone().normalize();
+  bone.quaternion.copy(_q.setFromUnitVectors(rest, tl));
+  bone.updateMatrixWorld(true);
+}
+export function solveArmIK(B, S, targetW, poleW, handExtra = 0.07) {
+  const ua = B["upperArm" + S], fa = B["foreArm" + S], hd = B["hand" + S];
+  ua.updateMatrixWorld(true);
+  const sh = ua.getWorldPosition(new THREE.Vector3());
+  const sc = new THREE.Vector3(); ua.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+  const L1 = fa.position.length() * sc.x, L2 = (hd.position.length() + handExtra) * sc.x;
+  const d = new THREE.Vector3().subVectors(targetW, sh);
+  const D = Math.min(L1 + L2 - 1e-3, d.length());
+  d.normalize();
+  const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  const pv = new THREE.Vector3().subVectors(poleW, sh); pv.addScaledVector(d, -pv.dot(d)).normalize();
+  const elbow = sh.clone().addScaledVector(d, a).addScaledVector(pv, h);
+  aimBone(ua, fa, elbow);
+  const hand = sh.clone().addScaledVector(d, D);
+  // the hand bone's own length counts in L2: aim the forearm so the palm ends on the target
+  aimBone(fa, hd, hand);
+  return { elbow, hand };
 }
