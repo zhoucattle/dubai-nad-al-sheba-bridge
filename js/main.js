@@ -7,11 +7,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=86";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=86";
-import { BridgeUI } from "./ui.js?v=86";
-import { buildTraffic } from "./vehicles.js?v=86";
-import { DubaiAmbientAudio } from "./audio.js?v=86";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=87";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=87";
+import { BridgeUI } from "./ui.js?v=87";
+import { buildTraffic } from "./vehicles.js?v=87";
+import { DubaiAmbientAudio } from "./audio.js?v=87";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=87";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -86,6 +87,8 @@ class SundialBridgeApp {
     this.walkerAgents = [];
     this.trafficMeshes = [];
     this.washLights = [];
+    this.people = new PeopleLOD();
+    this.frame = 0;
 
     this.initScene();
     this.initSkyAndStars();
@@ -144,7 +147,8 @@ class SundialBridgeApp {
       powerPreference: "high-performance"
     });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.65 : 2.0));
+    this.adaptive = new AdaptiveResolution(this);
+    this.renderer.setPixelRatio(this.adaptive.ratio);
     // V27: after a lost GPU context the baked environment and canvas textures are gone (dark bridge, no sun): reload once
     this.renderer.domElement.addEventListener("webglcontextrestored", () => {
       const last = Number(sessionStorage.getItem("ctxReload") || 0);
@@ -157,6 +161,7 @@ class SundialBridgeApp {
     this.renderer.toneMappingExposure = MOOD_PRESETS.night.exposure;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // V28: refreshed on a schedule in animate()
 
     this.container.appendChild(this.renderer.domElement);
 
@@ -322,6 +327,12 @@ class SundialBridgeApp {
       0.32,
       MOOD_PRESETS.night.bloomThreshold
     );
+    // V28: the glow is computed at a fixed size, so it looks the same whatever resolution the scene is drawn at
+    const bloomSize = this.bloomPass.setSize.bind(this.bloomPass);
+    this.bloomPass.setSize = () => {
+      const a = this.adaptive, H = Math.min(window.innerHeight * 2, a.ratio < 1.1 ? 1000 : 1400);
+      bloomSize(Math.round((H * window.innerWidth) / window.innerHeight), Math.round(H));
+    };
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }
@@ -454,19 +465,18 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=86")
+    fetch("./assets/models/bridge_paths.json?v=87")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
-    gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=86",
-      (gltf) => {
+    const onModel = (gltf) => {
         bar.style.width = "100%";
         const root = gltf.scene;
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
+        freeze(root);
         try { this.initStepSitters(root); } catch (e) { console.warn("step sitters", e); }
         try { this.widenDistantBands(root); } catch (e) { console.warn("band widen", e); }
         this.applyMood(this.currentMoodId);
@@ -475,7 +485,20 @@ class SundialBridgeApp {
         setTimeout(() => {
           document.getElementById("loader-overlay").classList.add("hidden");
         }, 320);
-      },
+      };
+    const packed = document.getElementById("offline-model"); // single-file offline edition: the model is inside the page
+    if (packed) {
+      setTimeout(() => {
+        const b = atob(packed.textContent.trim()), n = b.length, u = new Uint8Array(n);
+        for (let i = 0; i < n; i++) u[i] = b.charCodeAt(i);
+        packed.remove();
+        gltfLoader.parse(u.buffer, "", onModel, (err) => { console.error("GLB Load Error:", err); status.textContent = "模型加载失败，请换用最新版 Chrome 或 Edge 打开"; });
+      }, 60);
+      return;
+    }
+    gltfLoader.load(
+      "./assets/models/sundial_bridge.glb?v=87",
+      onModel,
       (xhr) => {
         if (xhr.total > 0) {
           const pct = Math.min(95, Math.round((xhr.loaded / xhr.total) * 90) + 8);
@@ -519,7 +542,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=86").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=87").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -701,7 +724,7 @@ float sideReach() {
           const rig = makePedestrian({ arab: z.lx0 < 0 ? 0.6 : 0.45 });
           rig.group.position.copy(sp);
           rig.group.lookAt(sp.x - dir.x, sp.y, sp.z - dir.z); // face down the steps
-          this.scene.add(rig.group);
+          this.scene.add(rig.group); this.people.add(rig.group);
           const look = g === 1 ? 0 : j === 0 ? 1 : j === g - 1 ? -1 : (Math.random() < 0.5 ? -1 : 1);
           this.stepSitters.push({ rig, look, talk: g > 1 ? 0.6 + Math.random() * 0.4 : 0.15, seed: Math.random() * 10 });
           placed++;
@@ -1012,7 +1035,7 @@ float sideReach() {
       const n = 3; // V26: calmer still (was 4)
       for (let i = 0; i < n; i++) {
         const rig = makeCyclist(color);
-        this.scene.add(rig.group);
+        this.scene.add(rig.group); this.people.add(rig.group);
         this.cyclistAgents.push({ mesh: rig.group, rig, curve, u: (i + Math.random() * 0.4) / n, mps: rnd(5.5, 8.5), phase: Math.random() * 6 });
       }
     });
@@ -1020,7 +1043,7 @@ float sideReach() {
     // 3. Pedestrians on the main-span sidewalk + strollers on the DXBIKE ramp
     const makePerson = (arab = 0.3) => {
       const rig = makePedestrian({ arab });
-      this.scene.add(rig.group);
+      this.scene.add(rig.group); this.people.add(rig.group);
       rig.group.userData.rig = rig;
       return rig.group;
     };
@@ -1052,7 +1075,7 @@ float sideReach() {
       const wc = buildCurve(link.walk);
       for (let i = 0; i < 2; i++) {
         const rig = makeCyclist(0xffffff, Math.random() < 0.6 ? "city" : "road");
-        this.scene.add(rig.group);
+        this.scene.add(rig.group); this.people.add(rig.group);
         // two-way track: alternate directions, keep to the right-hand half
         this.cyclistAgents.push({ mesh: rig.group, rig, curve: tc, u: Math.random(), mps: rnd(4.5, 7.5) * (i % 2 ? -1 : 1), lane: i % 2 ? -0.75 : 0.75, phase: Math.random() * 6 });
       }
@@ -1140,7 +1163,7 @@ float sideReach() {
         rig.group.position.set(c.x + Math.cos(a) * 0.85, COURT_Y + 0.455, c.y + Math.sin(a) * 0.85);
         rig.group.lookAt(c.x, rig.group.position.y, c.y);
         rig.sit(0, 0, 0.6, ci * 3.3);
-        this.scene.add(rig.group);
+        this.scene.add(rig.group); this.people.add(rig.group);
         (this.lawnSitters ||= []).push({ rig, look: 0, talk: 0.7, seed: ci * 3.3 });
       });
     }
@@ -1486,13 +1509,22 @@ float sideReach() {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
-      this.bloomPass.setSize(w, h);
     });
+  }
+
+  applyResolution() {
+    this.renderer.setPixelRatio(this.adaptive.ratio);
+    this.composer.setPixelRatio(this.adaptive.ratio);
   }
 
   animate() {
     requestAnimationFrame(() => this.animate());
 
+    this.adaptive.tick(performance.now());
+    const F = ++this.frame;
+    this.people.update(this.camera, this.renderer.domElement.height);
+    // V28: sun shadows every 2nd frame by day, every 6th at night when they are barely visible
+    if (F % (this.adaptive.lite ? 30 : this.currentMoodId === "night" ? 6 : 2) === 0 || F < 5) this.renderer.shadowMap.needsUpdate = true;
     const dt = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
@@ -1521,6 +1553,7 @@ float sideReach() {
     if (this.fleets) Object.values(this.fleets).forEach((f) => f.parts.forEach((p) => (p.instanceMatrix.needsUpdate = true)));
 
     // Cyclists: constant metres-per-second along each curve, pedalling legs
+    let pi = 0;
     for (const cyc of this.cyclistAgents) {
       if (!cyc.len) cyc.len = cyc.curve.getLength();
       cyc.u = (((cyc.u + (cyc.mps * dt) / cyc.len) % 1.0) + 1.0) % 1.0;
@@ -1532,7 +1565,7 @@ float sideReach() {
       cyc.mesh.lookAt(pt.x + tan.x, pt.y + tan.y, pt.z + tan.z);
       // cadence ~85 rpm at 7 m/s
       cyc.crank = (cyc.crank || cyc.phase) + dt * Math.abs(cyc.mps) * 1.27;
-      cyc.rig.update(cyc.crank, Math.abs(cyc.mps));
+      if (rigDue(cyc.mesh, F, pi++)) cyc.rig.update(cyc.crank, Math.abs(cyc.mps));
     }
 
     // Pedestrians
@@ -1546,7 +1579,7 @@ float sideReach() {
         wk.mesh.position.copy(p);
         const fwd = wk.ax.clone().multiplyScalar(wk.dir);
         wk.mesh.lookAt(p.x + fwd.x, p.y, p.z + fwd.z);
-        wk.mesh.userData.rig?.update(elapsed * wk.mps * 4.6 + wk.phase, wk.mps);
+        if (rigDue(wk.mesh, F, pi++)) wk.mesh.userData.rig?.update(elapsed * wk.mps * 4.6 + wk.phase, wk.mps);
       } else {
         wk.u += wk.dir * wk.speed * dt;
         if (wk.u >= 1.0) { wk.u = 1.0; wk.dir = -1; }
@@ -1555,18 +1588,18 @@ float sideReach() {
         const tn = wk.curve.getTangentAt(wk.u).multiplyScalar(wk.dir);
         wk.mesh.position.copy(pt);
         wk.mesh.lookAt(pt.x + tn.x, pt.y, pt.z + tn.z);
-        wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
+        if (rigDue(wk.mesh, F, pi++)) wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
       }
     }
 
-    for (const st of this.stepSitters || []) st.rig.sit(elapsed, st.look, st.talk, st.seed);
-    for (const st of this.lawnSitters || []) st.rig.sit(elapsed, st.look, st.talk, st.seed);
+    for (const st of this.stepSitters || []) if (rigDue(st.rig.group, F, pi++)) st.rig.sit(elapsed, st.look, st.talk, st.seed);
+    for (const st of this.lawnSitters || []) if (rigDue(st.rig.group, F, pi++)) st.rig.sit(elapsed, st.look, st.talk, st.seed);
 
     // DXBIKE court strollers
     for (const pa of this.plazaAgents || []) {
       if (pa.idle > 0) {
         if (pa.idle !== Infinity) pa.idle -= dt;
-        pa.mesh.userData.rig?.idle?.(elapsed, pa.seed ?? (pa.seed = Math.random() * 10), pa.idle === Infinity ? 0.8 : 0.2);
+        if (rigDue(pa.mesh, F, pi++)) pa.mesh.userData.rig?.idle?.(elapsed, pa.seed ?? (pa.seed = Math.random() * 10), pa.idle === Infinity ? 0.8 : 0.2);
         continue;
       }
       const d = new THREE.Vector3().subVectors(pa.target, pa.mesh.position);
@@ -1581,7 +1614,7 @@ float sideReach() {
       pa.mesh.position.addScaledVector(d, pa.mps * dt);
       pa.mesh.lookAt(pa.mesh.position.x + d.x, pa.mesh.position.y, pa.mesh.position.z + d.z);
       pa.phase += dt * pa.mps * 4.6;
-      pa.mesh.userData.rig?.update(pa.phase, pa.mps);
+      if (rigDue(pa.mesh, F, pi++)) pa.mesh.userData.rig?.update(pa.phase, pa.mps);
     }
 
     // Blue-Hour Breathing Night Pulse Glow
@@ -1613,5 +1646,9 @@ float sideReach() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  if (!document.createElement("canvas").getContext("webgl2")) {
+    document.getElementById("loader-status").textContent = "这台电脑的浏览器没有开启三维显示，请用最新版 Chrome 或 Edge，并在设置里打开“使用图形加速”";
+    return;
+  }
   window.__bridgeApp = new SundialBridgeApp();
 });
