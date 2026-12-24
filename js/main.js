@@ -7,12 +7,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=87";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=87";
-import { BridgeUI } from "./ui.js?v=87";
-import { buildTraffic } from "./vehicles.js?v=87";
-import { DubaiAmbientAudio } from "./audio.js?v=87";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=87";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=88";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=88";
+import { BridgeUI } from "./ui.js?v=88";
+import { buildTraffic } from "./vehicles.js?v=88";
+import { DubaiAmbientAudio } from "./audio.js?v=88";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=88";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -327,11 +327,28 @@ class SundialBridgeApp {
       0.32,
       MOOD_PRESETS.night.bloomThreshold
     );
+    this.bloomPass.highPassUniforms.smoothWidth.value = 0.15; // V29: glow fades in gradually, no on / off blinking at the threshold
     // V28: the glow is computed at a fixed size, so it looks the same whatever resolution the scene is drawn at
+    // V29: the glow source is averaged over its whole footprint (16 taps). With a single tap per glow pixel, thin lines
+    // fell between the samples and the glow broke into evenly spaced dashes that crawled as the camera moved.
+    const hp = this.bloomPass.materialHighPassFilter;
+    hp.uniforms.uFoot = { value: new THREE.Vector2(1 / 1000, 1 / 600) };
+    hp.fragmentShader = `
+      uniform sampler2D tDiffuse; uniform float luminosityThreshold; uniform float smoothWidth; uniform vec2 uFoot; varying vec2 vUv;
+      void main() {
+        vec3 sum = vec3(0.0);
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+          vec3 c = texture2D(tDiffuse, vUv + (vec2(float(x), float(y)) - 1.5) * 0.3 * uFoot).rgb;
+          sum += c * smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, dot(c, vec3(0.299, 0.587, 0.114)));
+        }
+        gl_FragColor = vec4(sum / 16.0, 1.0);
+      }`;
+    hp.needsUpdate = true;
     const bloomSize = this.bloomPass.setSize.bind(this.bloomPass);
     this.bloomPass.setSize = () => {
       const a = this.adaptive, H = Math.min(window.innerHeight * 2, a.ratio < 1.1 ? 1000 : 1400);
       bloomSize(Math.round((H * window.innerWidth) / window.innerHeight), Math.round(H));
+      hp.uniforms.uFoot.value.set((2 * window.innerHeight) / (H * window.innerWidth), 2 / H);
     };
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -465,7 +482,7 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=87")
+    fetch("./assets/models/bridge_paths.json?v=88")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
@@ -497,7 +514,7 @@ class SundialBridgeApp {
       return;
     }
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=87",
+      "./assets/models/sundial_bridge.glb?v=88",
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -542,7 +559,7 @@ vec4 triSample(sampler2D t) {
     const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
       uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
     this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=87").then((r) => r.json()).then((g) => {
+    fetch("./assets/models/east_rim.json?v=88").then((r) => r.json()).then((g) => {
       const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
       t.needsUpdate = true;
       U.uRimTex.value = t;
@@ -642,28 +659,81 @@ float sideReach() {
       done.add(m);
       const prev = m.onBeforeCompile;
       const U = this.bandPix;
+      // V29: soft-edged light lines. The tube is never thinner than about 3 pixels and its edge fades over ~1.6 pixels,
+      // so far away it is a smooth stroke instead of a staircase of bright pixels that the glow turned into flashing dashes.
+      m.transparent = true;
+      m.depthWrite = false;
       m.onBeforeCompile = (sh, r) => {
         if (prev) prev(sh, r);
         sh.uniforms.uBandPix = U;
         sh.vertexShader = sh.vertexShader
-          .replace("#include <common>", "#include <common>\nattribute vec2 aLed;\nuniform float uBandPix;\nvarying float vBandK;")
+          .replace("#include <common>", `#include <common>
+attribute vec2 aLed; attribute vec3 aTan;
+uniform float uBandPix;
+varying float vBandK; varying float vBandPx; varying vec3 vBandN; varying vec3 vBandV; varying vec3 vBandT;`)
           .replace("#include <begin_vertex>", `#include <begin_vertex>
+float bandD, bandW;
 {
   vec3 wpB = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  float want = max(aLed.x, length(cameraPosition - wpB) * uBandPix * 0.8);
-  transformed += normal * (want - aLed.x);
-  vBandK = pow(aLed.x / want, 0.3);
+  bandD = length(cameraPosition - wpB);
+  bandW = max(aLed.x, bandD * uBandPix * 1.5);
+  transformed += normal * (bandW - aLed.x);
+  vBandK = pow(aLed.x / bandW, 0.17);
+  vBandPx = bandW / (bandD * uBandPix);
+  vBandN = mat3(modelMatrix) * normal; vBandT = mat3(modelMatrix) * aTan; vBandV = cameraPosition - wpB;
+}`)
+          .replace("#include <project_vertex>", `#include <project_vertex>
+{ // the widened tube must not sink into the rail or kerb it sits on: test its depth a little nearer the viewer
+  float pull = (bandW - aLed.x) * 1.5 + 0.5 * smoothstep(60.0, 220.0, bandD);
+  vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1.0 - min(0.2, pull / bandD)), 1.0);
+  gl_Position.z = q.z / q.w * gl_Position.w;
 }`);
         sh.fragmentShader = sh.fragmentShader
-          .replace("#include <common>", "#include <common>\nvarying float vBandK;")
-          .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb *= vBandK;");
+          .replace("#include <common>", "#include <common>\nvarying float vBandK; varying float vBandPx; varying vec3 vBandN; varying vec3 vBandV; varying vec3 vBandT;")
+          .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+{
+  vec3 bt = normalize(vBandT), bv = vBandV - bt * dot(vBandV, bt);
+  float c = clamp(dot(normalize(vBandN - bt * dot(vBandN, bt)), normalize(bv)), 0.0, 1.0);
+  float edge = (1.0 - sqrt(1.0 - c * c)) * vBandPx;
+  gl_FragColor.rgb *= vBandK;
+  gl_FragColor.a = smoothstep(0.0, 1.6, edge);
+}`);
       };
       const pk = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => "";
-      m.customProgramCacheKey = () => pk() + "|ledtube";
+      m.customProgramCacheKey = () => pk() + "|ledtube2";
       m.needsUpdate = true;
     });
     root.traverse((o) => {
-      if (o.isMesh && done.has(o.material)) o.geometry.setAttribute("aLed", o.geometry.attributes.uv);
+      if (!o.isMesh || !done.has(o.material)) return;
+      const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, ix = g.index;
+      g.setAttribute("aLed", g.attributes.uv);
+      // direction of the line at each vertex: the triangle edge joining two points with the same normal runs along the tube
+      const T = new Float32Array(P.count * 3), e = new THREE.Vector3(), t = new THREE.Vector3(), n = new THREE.Vector3(), n2 = new THREE.Vector3();
+      for (let i = 0; i < ix.count; i += 3) {
+        let best = -2, A = 0, B = 0;
+        for (let k = 0; k < 3; k++) {
+          const a = ix.getX(i + k), b = ix.getX(i + ((k + 1) % 3));
+          const d = n.fromBufferAttribute(N, a).dot(n2.fromBufferAttribute(N, b));
+          if (d > best) { best = d; A = a; B = b; }
+        }
+        e.fromBufferAttribute(P, B).sub(t.fromBufferAttribute(P, A)).normalize();
+        for (const v of [A, B]) {
+          const s = T[v * 3] * e.x + T[v * 3 + 1] * e.y + T[v * 3 + 2] * e.z < 0 ? -1 : 1;
+          T[v * 3] += e.x * s; T[v * 3 + 1] += e.y * s; T[v * 3 + 2] += e.z * s;
+        }
+      }
+      // one consistent sign along the whole tube, so interpolation between rings never cancels out
+      const up = new THREE.Vector3(C41, 0, S41);
+      for (let v = 0; v < P.count; v++) {
+        t.fromArray(T, v * 3).normalize();
+        if (t.lengthSq() < 0.5) t.copy(up);
+        t.toArray(T, v * 3);
+      }
+      for (let i = 0; i < ix.count; i += 3) for (let k = 1; k < 3; k++) {
+        const a = ix.getX(i), b = ix.getX(i + k);
+        if (T[a * 3] * T[b * 3] + T[a * 3 + 1] * T[b * 3 + 1] + T[a * 3 + 2] * T[b * 3 + 2] < 0) { T[b * 3] *= -1; T[b * 3 + 1] *= -1; T[b * 3 + 2] *= -1; }
+      }
+      g.setAttribute("aTan", new THREE.BufferAttribute(T, 3));
     });
   }
 
