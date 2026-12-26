@@ -91,6 +91,8 @@ vec3 schemeCol(vec3 wp, float outer) {
 
   // wash from the light lines, computed per pixel in the cross-section plane of the bridge, plus baked sky openness
   addWash(mat, { gain = 1, twoSided = false, dots = 0, joints = 0, ao = 0.85, spill = 0, macro = 0 } = {}) {
+    if (mat.userData.wash30) return; // materials are shared between meshes
+    mat.userData.wash30 = true;
     const U = this.U, prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => {
       if (prev) prev(sh, r);
@@ -210,7 +212,7 @@ totalEmissiveRadiance = mix(led30, vec3(max(led30.r, max(led30.g, led30.b))), 0.
     let m = this.mats[key];
     if (!m) { m = this.mats[key] = obj.material; m = this.setup(key, m, tex, groups) || m; }
     obj.material = m;
-    if (["Asphalt", "LocalRoad", "Paving", "Sand", "Lawn", "RoadMark", "Mark", "Cycle", "Brick", "Gravel", "Glass", "Mesh", "Interior"].includes(key)) obj.castShadow = false;
+    if (["Lawn", "Mark", "Cycle", "Brick", "Gravel", "Glass", "Mesh", "Interior"].includes(key)) obj.castShadow = false;
     if (key === "Glass" || key === "Mesh") { obj.renderOrder = 3; obj.receiveShadow = false; }
     return true;
   }
@@ -284,11 +286,6 @@ totalEmissiveRadiance += diffuseColor.rgb * schemeCol(vW30, 0.0) * cav30 * uGlow
       case "Timber": m.color.set(0xffffff); m.roughness = 0.62; map("timber", 2.24); this.addWash(m, { gain: 1.2 }); deck(G.timber); break;
       case "Stair": m.color.set(0x9a958c); m.roughness = 0.8; map("concrete", 4); this.addWash(m, { gain: 1.1 }); deck(G.timber); break;
       case "Mark": m.color.set(0xf4f3ee); m.roughness = 0.7; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; this.addWash(m, { gain: 1.1, ao: false }); deck(G.sidewalk); break;
-      case "RoadMark": m.color.set(0xcfcdc6); m.roughness = 0.8; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; G.highway.push(m); break;
-      case "Asphalt": m.color.set(0x37383c); m.roughness = 0.8; map("track", 5); this.addWash(m, { gain: 1.0, ao: false, spill: 0.12 }); G.highway.push(m); break;
-      case "LocalRoad": m.color.set(0x3f4044); m.roughness = 0.85; map("track", 5); this.addWash(m, { gain: 0.9 }); G.highway.push(m); break;
-      case "Paving": m.color.set(0x9b958b); m.roughness = 0.88; map("concrete", 5); this.addWash(m, { gain: 1.0, spill: 0.15 }); G.ground.push(m); break;
-      case "Sand": m.color.set(0xa9a6a2); m.roughness = 0.98; map("sand", 9); this.addWash(m, { gain: 1.0, spill: 0.15, macro: 0.55, ao: 0.25 }); G.ground.push(m); break;
       case "Lawn": m.color.set(0xb7ad8a); m.roughness = 0.95; map("grass", 5); this.addWash(m, { gain: 0.8 }); G.parkGrass.push(m); break;
       case "Planting": m.color.set(0x9c9a8c); m.roughness = 0.98; map("sand", 7); this.addWash(m, { gain: 0.8, macro: 0.9 }); G.parkGrass.push(m); break;
       case "Glass": m.color.set(0x9fb6bd); m.roughness = 0.06; m.metalness = 0.35; m.transparent = true; m.opacity = 0.16; m.side = THREE.DoubleSide; m.depthWrite = false; m.envMapIntensity = 1.2; break;
@@ -298,7 +295,7 @@ totalEmissiveRadiance += diffuseColor.rgb * schemeCol(vW30, 0.0) * cav30 * uGlow
       case "Dark": m.color.set(0x17181a); m.roughness = 0.6; m.metalness = 0.2; break;
     }
     m.side = m.side || THREE.FrontSide;
-    if (!m.transparent && !["Sand", "Asphalt", "LocalRoad", "RoadMark", "Paving"].includes(key)) m.side = THREE.DoubleSide;
+    if (!m.transparent) m.side = THREE.DoubleSide;
     m.needsUpdate = true;
   }
 
@@ -348,8 +345,8 @@ void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q); float a =
   // ---- planting: agaves, grasses, desert shrubs and round trees, instanced in 45 m cells with a light far version ----
   buildPlants(d, scene) {
     const mk = (c, rough = 0.9) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: rough, side: THREE.DoubleSide }); m.userData.base = new THREE.Color(c); return m; };
-    const leaf = mk(0xffffff), tree = mk(0xffffff, 0.95);
-    this.plantMats = [leaf, tree];
+    const leaf = mk(0xffffff);
+    this.plantMats = [leaf];
     const near = [agaveGeo(), grassGeo(), shrubGeo()], far = [blobGeo(0x4a5c36, 0.8), blobGeo(0x776d3e, 0.8), blobGeo(0x46532c, 0.72)];
     const cells = new Map(), C = 45;
     d.plants.forEach((L, k) => L.forEach((p) => {
@@ -379,13 +376,6 @@ void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q); float a =
       });
       this.cells.push(cell);
     }
-    const tg = treeGeo(), T = new THREE.InstancedMesh(tg, tree, d.trees.length);
-    d.trees.forEach((t, i) => {
-      const h = hash(t[0], t[2]), H = t[3], R = t[4];
-      q.setFromAxisAngle(Y, h * 6.283); sc.set(R, H, R * (0.92 + 0.16 * h));
-      T.setMatrixAt(i, M.compose(new THREE.Vector3(t[0], t[1], t[2]), q, sc)); T.setColorAt(i, col.setRGB(0.85 + 0.25 * h, 0.9 + 0.2 * h, 0.8 + 0.2 * h));
-    });
-    T.castShadow = true; T.receiveShadow = true; T.frustumCulled = false; T.matrixAutoUpdate = false; scene.add(T);
     this.applyMood(this.app.currentMoodId);
   }
 
@@ -454,22 +444,6 @@ function blobGeo(c, k) {
   const C = new THREE.Color(c); paint(g, (o, x, y, z) => o.copy(C).multiplyScalar(0.55 + 0.75 * Math.max(0, y) / 0.6));
   if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
   return g;
-}
-function treeGeo() { // unit tree: height 1, crown radius 1
-  const parts = [];
-  for (const [x, y, z, r, d] of [[0, 0.63, 0, 0.92, 2], [0.42, 0.5, 0.2, 0.55, 1], [-0.36, 0.52, -0.32, 0.56, 1], [-0.1, 0.76, 0.3, 0.5, 1]]) {
-    const g = new THREE.IcosahedronGeometry(1, d), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const a = p.getX(i), b = p.getY(i), c = p.getZ(i), n = 1 + 0.09 * Math.sin(a * 9 + b * 5) * Math.sin(c * 8 - b * 6) + 0.05 * Math.sin(a * 21 + c * 17);
-      p.setXYZ(i, x + a * r * n, y + b * r * 0.36 * n, z + c * r * n);
-    }
-    g.computeVertexNormals();
-    const N = g.attributes.normal; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3(p.getX(i) - x, (p.getY(i) - y) * 2.6, p.getZ(i) - z).normalize(); N.setXYZ(i, v.x, v.y, v.z); }
-    paint(g, (o, a, b, c) => { const n = 0.5 + 0.5 * Math.sin(a * 31 + c * 27) * Math.sin(b * 60 + a * 13); o.set(0x3a4822).multiplyScalar((0.45 + 0.85 * Math.max(0, (b - 0.3) / 0.65)) * (0.75 + 0.4 * n)); });
-    parts.push(g.index ? g.toNonIndexed() : g);
-  }
-  const t = new THREE.CylinderGeometry(0.045, 0.075, 0.42, 7); t.translate(0, 0.2, 0); paint(t, (o) => o.set(0x5c4632)); parts.push(t.toNonIndexed());
-  return mergeGeometries(parts);
 }
 // a real-looking room behind the glass without extra geometry: each pixel follows the view ray into a 7 m deep room
 function roomMaterial(U) {

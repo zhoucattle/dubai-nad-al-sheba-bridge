@@ -798,6 +798,17 @@ float bandD, bandW;
         // own dim env map: the studio RoomEnvironment's light panels must not mirror on the asphalt
         mat.envMap = this.envRT.texture;
         mat.envMapIntensity = 0.12;
+        this.look.addWash(mat, { gain: 1.0, ao: false, spill: 0.12 });
+        this.groups.highway.push(mat);
+      } else if (mName.includes("Mat_Cycle_Track")) {
+        // branch track beside the park, as in the earlier version
+        mat.map = tex.cycleColor; mat.roughnessMap = tex.cycleRough;
+        mat.needsUpdate = true;
+        obj.castShadow = false;
+        this.groups.highway.push(mat);
+      } else if (mName.includes("Mat_Region_Paving")) {
+        obj.castShadow = false;
+        this.look.addWash(mat, { gain: 1.0, ao: false, spill: 0.12 });
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Road_Mark_") || mName.includes("Mat_Concrete_Barrier")) {
         obj.castShadow = false;
@@ -813,14 +824,6 @@ float bandD, bandW;
         mat.roughness = 0.32;
         mat.metalness = 0.35;
         mat.emissiveIntensity = mName.includes("Midrise") ? 0.95 : 1.35;
-        // most rooms are dark at night: light only scattered groups of windows, warm with a few cool ones
-        mat.onBeforeCompile = (sh) => {
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWc;").replace("#include <fog_vertex>", "#include <fog_vertex>\nvWc = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWc; float hc(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }")
-            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-{ float a = hc(floor(vWc / vec3(9.0, 7.0, 9.0))), b = hc(floor(vWc / vec3(46.0, 38.0, 46.0)) + 3.0);
-  totalEmissiveRadiance *= step(0.80 - 0.22 * b, a) * (0.7 + 2.2 * fract(a * 37.0)) * mix(vec3(1.0), vec3(0.62, 0.85, 1.25), step(0.8, fract(a * 91.0))); }`);
-        };
         mat.needsUpdate = true;
         obj.castShadow = false;
         this.groups.skyline.push(mat);
@@ -847,6 +850,7 @@ float bandD, bandW;
         this.groups.parkGrass.push(mat);
       } else if (mName.includes("Mat_Ground_Dark")) {
         obj.castShadow = false;
+        this.look.addWash(mat, { gain: 1.0, ao: false, spill: 0.12 });
         this.groups.ground.push(mat);
       } else if (name.startsWith("Context_")) {
         obj.castShadow = false;
@@ -1316,23 +1320,23 @@ float bandD, bandW;
         }
       });
       if (moodId === "sunset") {
-        this.groups.ground.forEach((m2) => m2.color.multiplyScalar(0.86));
+        this.groups.ground.forEach((m2) => m2.color.set(0x8a7766));
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
       } else if (moodId === "noon") {
         this.groups.highway.forEach((m2) => (m2.roughness = 0.9));
+        this.groups.ground.forEach((m2) => m2.color.set(0x625850));
       } else if (moodId === "sunrise") {
-        this.groups.ground.forEach((m2) => m2.color.multiplyScalar(0.92));
+        this.groups.ground.forEach((m2) => m2.color.set(0x685e55));
         this.groups.highway.forEach((m2) => (m2.roughness = 2.6)); // V27: no glaring sun patch in the morning (multiplies the roughness map)
       } else {
         this.groups.highway.forEach((m2) => (m2.roughness = 0.78));
         // V19: deep night like the renderings: dark massing so only the bridge light reads
         const blue = new THREE.Color(0.62, 0.86, 1.62);
-        const dim = (arr, f) => arr.forEach((m2) => m2.color.multiplyScalar(f).multiply(blue));
+        const dim = (arr, f, tint) => { arr.forEach((m2) => { m2.color.multiplyScalar(f); if (tint) m2.color.multiply(blue); }); };
         dim(this.groups.skyline, 0.3);
         dim(this.groups.villas, 0.42);
-        this.groups.highway.forEach((m2) => { m2.color.multiplyScalar(0.62); m2.color.b *= 1.25; });
-        this.groups.ground.forEach((m2) => { const p = m2.name === "M30_Paving"; m2.color.r *= p ? 0.10 : 0.115; m2.color.g *= p ? 0.112 : 0.16; m2.color.b *= p ? 0.15 : 0.30; });
-        dim(this.groups.parkGrass, 0.3);
+        [...this.groups.highway, ...this.groups.ground].forEach((m2) => m2.color.multiplyScalar(this.groups.ground.includes(m2) ? 0.45 : 0.55));
+        dim(this.groups.parkGrass, 0.3, true);
         dim(this.groups.foliage, 0.45);
       }
       [...this.groups.cycle, ...this.groups.sidewalk, ...this.groups.timber].forEach((m2) => {
