@@ -7,14 +7,15 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=93";
-import { loadRiders } from "./riders.js?v=93";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=93";
-import { BridgeUI } from "./ui.js?v=93";
-import { buildTraffic } from "./vehicles.js?v=93";
-import { DubaiAmbientAudio } from "./audio.js?v=93";
-import { Look30 } from "./look30.js?v=93";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=93";
+import { makeCyclist, makeParkedBike } from "./people.js?v=94";
+import { loadWalkers, makePedestrian } from "./walkers.js?v=94";
+import { loadRiders } from "./riders.js?v=94";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=94";
+import { BridgeUI } from "./ui.js?v=94";
+import { buildTraffic } from "./vehicles.js?v=94";
+import { DubaiAmbientAudio } from "./audio.js?v=94";
+import { Look30 } from "./look30.js?v=94";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=94";
 
 
 // small data files and textures: try again when the connection drops
@@ -539,9 +540,9 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=93")
+    fetch("./assets/models/bridge_paths.json?v=94")
       .then((r) => r.json())
-      .then(async (paths) => { await loadRiders(); this.initDynamicAgents(paths); })
+      .then(async (paths) => { await Promise.all([loadRiders(), loadWalkers()]); this.initDynamicAgents(paths); })
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
@@ -551,10 +552,10 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        fetch("./assets/models/scene30.json?v=93").then((r) => r.json()).then((d) => {
+        fetch("./assets/models/scene30.json?v=94").then((r) => r.json()).then((d) => {
           this.look.buildPlants(d, this.scene);
           this.look.buildStars(d.stars, this.scene);
-          this.initStepSitters(d.seats);
+          loadWalkers().then(() => this.initStepSitters(d.seats));
           this.look.applyMood(this.currentMoodId);
         }).catch((e) => console.warn("scene30", e));
         try { this.widenDistantBands(root); } catch (e) { console.warn("band widen", e); }
@@ -577,7 +578,7 @@ class SundialBridgeApp {
     }
     // a dropped connection is retried a few times before giving up
     const loadModel = (left) => gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=93" + (left < 4 ? "&r=" + left : ""),
+      "./assets/models/sundial_bridge.glb?v=94" + (left < 4 ? "&r=" + left : ""),
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -698,7 +699,7 @@ float bandD, bandW;
       const g = Math.random() < 0.3 ? 1 : 2;
       for (let j = 0; j < g && placed < 8; j++) {
         const sp = seat.clone().addScaledVector(side, (j - (g - 1) / 2) * 0.68);
-        const rig = makePedestrian({ arab: 0.25, noBag: true });
+        const rig = makePedestrian({ sit: true });
         rig.group.position.copy(sp);
         rig.group.lookAt(sp.x + out.x, sp.y, sp.z + out.z);
         this.scene.add(rig.group); this.people.add(rig.group);
@@ -937,8 +938,8 @@ float bandD, bandW;
     });
 
     // 3. Pedestrians on the main-span sidewalk + strollers on the DXBIKE ramp
-    const makePerson = (arab = 0.3) => {
-      const rig = makePedestrian({ arab });
+    const makePerson = (cast) => {
+      const rig = makePedestrian({ cast });
       this.scene.add(rig.group); this.people.add(rig.group);
       rig.group.userData.rig = rig;
       return rig.group;
@@ -947,7 +948,7 @@ float bandD, bandW;
       const wc = buildCurve(paths.walkPath), L = wc.getLength();
       [0.12, 0.3, 0.47, 0.5, 0.71, 0.9].forEach((u, i) => {
         const mps = i === 4 ? 2.7 : rnd(1.0, 1.4), dir = i % 2 ? -1 : 1; // the fifth one is a jogger
-        const m = i === 4 ? (() => { const r = makePedestrian({ arab: 0, kind: "sport" }); this.scene.add(r.group); this.people.add(r.group); r.group.userData.rig = r; return r.group; })() : makePerson(0.2);
+        const m = i === 4 ? (() => { const r = makePedestrian({ kind: "sport" }); this.scene.add(r.group); this.people.add(r.group); r.group.userData.rig = r; return r.group; })() : makePerson(i);
         this.walkerAgents.push({ mesh: m, kind: "deck", curve: wc, u, dir, mps, speed: mps / L, off: dir * 0.38, phase: Math.random() * 6 });
       });
     }
@@ -987,7 +988,7 @@ float bandD, bandW;
       const c = inLawn(), n = 2 + Math.floor(Math.random() * 2);
       for (let k = 0; k < n; k++) {
         const ang = (k / n) * Math.PI * 2 + Math.random() * 0.4;
-        const m = makePerson(0.5);
+        const m = makePerson();
         m.position.set(c.x + Math.cos(ang) * 0.75, COURT_Y, c.z + Math.sin(ang) * 0.75);
         m.lookAt(c.x, COURT_Y, c.z);
         this.plazaAgents.push({ mesh: m, idle: Infinity, phase: Math.random() * 6 });
@@ -995,7 +996,7 @@ float bandD, bandW;
     }
     // strollers that wander between points on the lawn and pause
     for (let i = 0; i < 4; i++) {
-      const m = makePerson(0.5);
+      const m = makePerson();
       m.position.copy(inLawn());
       this.plazaAgents.push({ mesh: m, target: inLawn(), mps: rnd(0.7, 1.15), idle: rnd(0, 4), phase: Math.random() * 6 });
     }
@@ -1048,7 +1049,7 @@ float bandD, bandW;
       this.lawnClusters = clusters;
       // a few people sitting on the stools
       clusters.slice(0, 3).forEach((c, ci) => {
-        const rig = makePedestrian({ arab: 0.4 });
+        const rig = makePedestrian({ sit: true });
         const a = c.seat;
         rig.group.position.set(c.x + Math.cos(a) * 0.85, COURT_Y + 0.455, c.y + Math.sin(a) * 0.85);
         rig.group.lookAt(c.x, rig.group.position.y, c.y);
@@ -1073,12 +1074,15 @@ float bandD, bandW;
       this.follow = { kind, lane, s: lane.path.len / 2 - 215, speed: 17, s0: lane.path.len / 2 - 235, s1: lane.path.len / 2 + 160 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
       // V31: set off just before the bend, turn onto the bridge, ride through the arch and past the second bend, then again
-      this.follow = { kind, agent: this.cyclistAgents[1], s0: 205, s1: 515, snap: true };
+      this.follow = { kind, agent: this.cyclistAgents[1], s0: 238, s1: 515, snap: true };
       this.placeRide();
     } else if (kind === "walk") {
-      const w = this.walkerAgents.find((a) => a.kind === "deck");
+      const deck = this.walkerAgents.filter((a) => a.kind === "deck"), w = deck[1];
       if (!w) return;
       w.dir = 1; w.u = 0.36;
+      // V33: an Emirati man in kandura and ghutra comes towards the camera, a woman in abaya walks ahead
+      const L = w.curve.getLength();
+      Object.assign(deck[0], { dir: -1, u: w.u + 15 / L }); Object.assign(deck[2], { dir: 1, u: w.u + 8 / L, mps: w.mps, speed: w.speed });
       w.mesh.visible = false;
       this.follow = { kind, agent: w };
     } else {

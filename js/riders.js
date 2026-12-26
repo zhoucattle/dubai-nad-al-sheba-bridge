@@ -3,10 +3,10 @@
 import * as THREE from "three";
 
 let DATA = null;
-const dec = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
+export const dec = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
 export async function loadRiders() {
   if (DATA) return DATA;
-  const raw = await (await fetch("./assets/models/riders.json?v=93")).json();
+  const raw = await (await fetch("./assets/models/riders.json?v=94")).json();
   for (const r of Object.values(raw)) r.lod = r.lod.map((d) => {
     const n = d.n, b = dec(d.b, Uint8Array), w = dec(d.w, Uint8Array), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) { si[i * 4] = b[i * 2]; si[i * 4 + 1] = b[i * 2 + 1]; sw[i * 4] = 255 - w[i]; sw[i * 4 + 1] = w[i]; }
@@ -20,7 +20,7 @@ export async function loadRiders() {
 
 const std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, ...o });
 let MATS = null;
-const mats = () => (MATS ||= [std({ roughness: 0.88 }), std({ roughness: 0.56 }), std({ roughness: 0.3 }), std({ roughness: 0.06, metalness: 0.75, envMapIntensity: 1.6 })]);
+export const mats = () => (MATS ||= [std({ roughness: 0.88 }), std({ roughness: 0.56 }), std({ roughness: 0.3 }), std({ roughness: 0.06, metalness: 0.75, envMapIntensity: 1.6 })]);
 
 // people: which body, and the colours by region
 export const LOOKS = [

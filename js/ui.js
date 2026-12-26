@@ -6,9 +6,9 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=93";
-import { LIGHT_SCHEMES } from "./look30.js?v=93";
-import { ICONS } from "./icons.js?v=93";
+} from "./data.js?v=94";
+import { LIGHT_SCHEMES } from "./look30.js?v=94";
+import { ICONS } from "./icons.js?v=94";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
