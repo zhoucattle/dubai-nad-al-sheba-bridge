@@ -7,13 +7,13 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=90";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=90";
-import { BridgeUI } from "./ui.js?v=90";
-import { buildTraffic } from "./vehicles.js?v=90";
-import { DubaiAmbientAudio } from "./audio.js?v=90";
-import { Look30 } from "./look30.js?v=90";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=90";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=91";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=91";
+import { BridgeUI } from "./ui.js?v=91";
+import { buildTraffic } from "./vehicles.js?v=91";
+import { DubaiAmbientAudio } from "./audio.js?v=91";
+import { Look30 } from "./look30.js?v=91";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=91";
 
 
 // small data files and textures: try again when the connection drops
@@ -534,7 +534,7 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=90")
+    fetch("./assets/models/bridge_paths.json?v=91")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
@@ -546,7 +546,7 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        fetch("./assets/models/scene30.json?v=90").then((r) => r.json()).then((d) => {
+        fetch("./assets/models/scene30.json?v=91").then((r) => r.json()).then((d) => {
           this.look.buildPlants(d, this.scene);
           this.look.buildStars(d.stars, this.scene);
           this.initStepSitters(d.seats);
@@ -572,7 +572,7 @@ class SundialBridgeApp {
     }
     // a dropped connection is retried a few times before giving up
     const loadModel = (left) => gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=90" + (left < 4 ? "&r=" + left : ""),
+      "./assets/models/sundial_bridge.glb?v=91" + (left < 4 ? "&r=" + left : ""),
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
