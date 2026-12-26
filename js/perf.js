@@ -11,9 +11,9 @@ export class AdaptiveResolution {
     const dpr = window.devicePixelRatio || 1;
     this.max = Math.min(dpr, isMobile ? 1.65 : 2);
     this.min = Math.min(0.7, this.max);
-    // never start above ~3.2 megapixels: a retina or 4K screen starts there and climbs if there is headroom
+    // never start above ~2.6 megapixels: a retina or 4K screen starts there and climbs if there is headroom
     const px = window.innerWidth * window.innerHeight;
-    this.ratio = Math.max(this.min, Math.min(this.max, Math.sqrt(3.2e6 / px)));
+    this.ratio = Math.max(this.min, Math.min(this.max, Math.sqrt(2.6e6 / px)));
     this.acc = 0; this.list = []; this.lite = false; this.slow = 0; this.good = 0; this.cool = 0;
     this.ceil = this.max; this.last = 0;
     document.addEventListener("visibilitychange", () => this.reset());
@@ -32,6 +32,12 @@ export class AdaptiveResolution {
     this.list.length = 0; this.acc = 0;
     if (this.ratio <= this.min + 0.01 && ms > 30) this.lite = true; // very weak card: refresh shadows rarely as well
     if (ms > 21.5) { this.slow++; this.good = 0; } else if (ms < 17.6) { this.good++; this.slow = 0; } else { this.slow = 0; this.good = 0; }
+    if (this.before && ms > this.before.ms * 0.93 && ms > 21.5 && this.before.n < 3 && this.ratio > this.min + 0.01) {
+      // on a 60 Hz screen a 24-32 ms frame shows as 33 ms until it drops under 16.7: take up to three steps before judging
+      this.before.n++;
+      this.set(this.ratio * 0.84);
+      return;
+    }
     if (this.before && ms > this.before.ms * 0.93 && ms > 21.5) {
       // lowering the resolution did not help (30 Hz screen, power saving, busy processor): restore it
       const back = this.before.ratio;
@@ -42,11 +48,11 @@ export class AdaptiveResolution {
     this.before = null;
     if (now < (this.hold || 0)) return;
     if (this.slow >= 1 && this.ratio > this.min) {
-      this.before = { ms, ratio: this.ratio };
+      this.before = { ms, ratio: this.ratio, n: 1 };
       this.ceil = Math.max(this.min, this.ratio * 0.97); // this level was too heavy here: stay below it
       this.set(this.ratio * (ms > 34 ? 0.76 : 0.88));
-    } else if (this.good >= 5 && this.ratio < this.ceil - 0.02) {
-      this.set(Math.min(this.ceil, this.ratio * 1.1));
+    } else if (this.good >= 12 && this.ratio < this.ceil - 0.02) {
+      this.set(Math.min(this.ceil, this.ratio * 1.06));
     } else if (this.good >= 40 && this.ceil < this.max) {
       this.ceil = this.max; // something else was using the card: allow another try
     }

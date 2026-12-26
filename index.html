@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>迪拜 Nad Al Sheba 骑行改造桥 · Sundial Bridge 3D 交互展厅</title>
-  <link rel="stylesheet" href="./css/style.css?v=88" />
+  <link rel="stylesheet" href="./css/style.css?v=89" />
   <script type="importmap">
     {
       "imports": {
@@ -85,7 +85,7 @@
       </button>
       <button id="btn-gallery" class="pill-btn" type="button">
         <span class="pill-ico" data-icon="gallery"></span>
-        <span data-zh="效果图图集 (22)" data-en="Gallery (22)">效果图图集 (22)</span>
+        <span data-zh="效果图图集 (32)" data-en="Gallery (32)">效果图图集 (32)</span>
       </button>
       <button id="btn-hotspots" class="pill-btn active" type="button">
         <span class="pill-ico" data-icon="hotspots"></span><span class="dot-live"></span>
@@ -130,33 +130,31 @@
 
       <div class="svg-diagram-box">
         <div class="spec-section-title" style="margin-bottom:8px;">
-          <span data-zh="主跨横断面对比（现状 6.0m → 改造 10.0m）" data-en="Cross-Section (Existing 6.0m → Proposed 10.0m)">主跨横断面对比（现状 6.0m → 改造 10.0m）</span>
+          <span data-zh="主跨横断面对比（现状 / 改造）" data-en="Main Span Cross-Section (Existing / Proposed)">主跨横断面对比（现状 / 改造）</span>
         </div>
         <svg viewBox="0 0 340 165" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:sans-serif;">
           <!-- Existing 6.0m -->
-          <text x="10" y="14" fill="#9aa7bd" font-size="10">现状桥面 (外宽 ~6.0m / 净宽 ~5.2m)</text>
+          <text x="10" y="14" fill="#9aa7bd" font-size="10" data-zh="现状桥面 (外宽 ~6.0m / 净宽 ~5.2m)" data-en="Existing deck (~6.0 m overall / ~5.2 m clear)">现状桥面 (外宽 ~6.0m / 净宽 ~5.2m)</text>
           <rect x="78" y="22" width="8" height="22" rx="2" fill="#9ea8b8"/>
           <rect x="86" y="24" width="112" height="18" fill="#4f6d84"/>
           <rect x="198" y="24" width="66" height="18" fill="#8f7858"/>
           <rect x="264" y="22" width="8" height="22" rx="2" fill="#9ea8b8"/>
-          <text x="142" y="36" fill="#fff" font-size="8.5" text-anchor="middle">骑行 3.2m</text>
-          <text x="231" y="36" fill="#fff" font-size="8.5" text-anchor="middle">步行 2.0m</text>
+          <text x="142" y="36" fill="#fff" font-size="8.5" text-anchor="middle" data-zh="骑行 3.2m" data-en="Cycle 3.2 m">骑行 3.2m</text>
+          <text x="231" y="36" fill="#fff" font-size="8.5" text-anchor="middle" data-zh="步行 2.0m" data-en="Walk 2.0 m">步行 2.0m</text>
           <line x1="78" y1="52" x2="272" y2="52" stroke="#38d9ff" stroke-width="1"/>
           <text x="175" y="63" fill="#38d9ff" font-size="9" text-anchor="middle">← ~6.0 m →</text>
 
-          <!-- Proposed 10.0m -->
-          <text x="10" y="88" fill="#e5b96f" font-size="10" font-weight="600">改造主跨 (外宽 ~10.0m · Fast Current 4分区)</text>
-          <path d="M22 98 L34 98 L38 118 L302 118 L306 98 L318 98 L314 128 Q170 142 26 128 Z" fill="#eceae4" opacity="0.92"/>
-          <rect x="38" y="102" width="44" height="16" fill="#c78942"/>
-          <rect x="82" y="102" width="176" height="16" fill="#4f6d84"/>
-          <line x1="170" y1="102" x2="170" y2="118" stroke="#eeb248" stroke-width="1.5" stroke-dasharray="4 3"/>
-          <rect x="258" y="102" width="44" height="16" fill="#c78942"/>
-          <text x="60" y="113" fill="#fff" font-size="8" text-anchor="middle">步行1.6m</text>
-          <text x="126" y="113" fill="#fff" font-size="8.5" text-anchor="middle">骑行 2.5m</text>
-          <text x="214" y="113" fill="#fff" font-size="8.5" text-anchor="middle">骑行 2.5m</text>
-          <text x="280" y="113" fill="#fff" font-size="8" text-anchor="middle">步行1.6m</text>
-          <line x1="22" y1="146" x2="318" y2="146" stroke="#e5b96f" stroke-width="1.2"/>
-          <text x="170" y="159" fill="#e5b96f" font-size="9.5" font-weight="600" text-anchor="middle">← ~10.0 m 主跨（两端观景台展宽至 19–22 m）→</text>
+          <!-- Proposed, measured in the 2026-12 model (1 m = 32) -->
+          <text x="10" y="84" fill="#e5b96f" font-size="10" font-weight="600" data-zh="改造主跨 (外宽 ~6.6m · 最新模型实测)" data-en="New main span (~6.6 m, from the latest model)">改造主跨 (外宽 ~6.6m · 最新模型实测)</text>
+          <path d="M62 92 L69 92 L73 118 L271 118 L275 92 L282 92 L274 127 Q170 139 70 127 Z" fill="#eceae4" opacity="0.92"/>
+          <rect x="74" y="108" width="112" height="10" fill="#5450c4"/>
+          <line x1="130" y1="108" x2="130" y2="118" stroke="#fff" stroke-width="1.3" stroke-dasharray="4 3"/>
+          <rect x="186" y="104" width="13" height="14" fill="#cfcbc2"/>
+          <rect x="199" y="108" width="58" height="10" fill="#b4553c"/>
+          <text x="130" y="103" fill="#fff" font-size="8.5" text-anchor="middle" data-zh="骑行 3.5m" data-en="Cycle 3.5 m">骑行 3.5m</text>
+          <text x="232" y="103" fill="#fff" font-size="8.5" text-anchor="middle" data-zh="步行 1.8m" data-en="Walk 1.8 m">步行 1.8m</text>
+          <line x1="62" y1="146" x2="282" y2="146" stroke="#e5b96f" stroke-width="1.2"/>
+          <text x="172" y="159" fill="#e5b96f" font-size="9.5" font-weight="600" text-anchor="middle" data-zh="← ~6.6 m 主跨（两翼观景台展宽至 ~20–23 m）→" data-en="← ~6.6 m main span (wings widen to ~20–23 m) →">← ~6.6 m 主跨（两翼观景台展宽至 ~20–23 m）→</text>
         </svg>
       </div>
     </div>
@@ -181,6 +179,7 @@
         </div>
       </div>
       <div id="render-switcher" class="render-switcher"></div>
+      <button id="detail-view3d" class="view3d-btn" type="button"><span data-zh="在 3D 里看同一角度" data-en="See this view in 3D">在 3D 里看同一角度</span> →</button>
     </div>
   </aside>
 
@@ -196,6 +195,10 @@
       <div class="dock-sep"></div>
       <div id="mood-buttons" style="display:flex;gap:4px;"></div>
     </div>
+    <div class="dock-row glass light-row">
+      <span class="dock-group-label" data-zh="夜景灯光" data-en="Night Lights">夜景灯光</span>
+      <div id="light-buttons" style="display:flex;gap:4px;"></div>
+    </div>
   </nav>
 
   <!-- Key figures (bottom left) -->
@@ -203,8 +206,8 @@
     <div class="kf-eyebrow" data-zh="项目概览" data-en="AT A GLANCE">项目概览</div>
     <div class="kf-row">
       <div class="kf"><b>208</b><i>m</i><span data-zh="主跨" data-en="Main span">主跨</span></div>
-      <div class="kf"><b>10</b><i>m</i><span data-zh="桥面宽" data-en="Deck width">桥面宽</span></div>
-      <div class="kf"><b>612</b><i>m</i><span data-zh="Z 形总长" data-en="Total length">Z 形总长</span></div>
+      <div class="kf"><b>6.6</b><i>m</i><span data-zh="桥面宽" data-en="Deck width">桥面宽</span></div>
+      <div class="kf"><b>732</b><i>m</i><span data-zh="Z 形总长" data-en="Total length">Z 形总长</span></div>
       <div class="kf"><b>22</b><i data-zh="车道" data-en="lanes">车道</i><span data-zh="跨越 E44" data-en="Over E44">跨越 E44</span></div>
     </div>
   </div>
@@ -229,6 +232,7 @@
         <div class="modal-info">
           <h3 id="modal-title"></h3>
           <p id="modal-desc"></p>
+          <button id="modal-view3d" class="view3d-btn" type="button"><span data-zh="在 3D 里看同一角度" data-en="See this view in 3D">在 3D 里看同一角度</span> →</button>
         </div>
       </div>
       <button id="modal-next" class="nav-arrow" type="button" aria-label="Next">›</button>
@@ -236,6 +240,6 @@
     <div id="modal-thumbs" class="thumb-strip"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=88"></script>
+  <script type="module" src="./js/main.js?v=89"></script>
 </body>
 </html>

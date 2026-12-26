@@ -6,8 +6,9 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=88";
-import { ICONS } from "./icons.js?v=88";
+} from "./data.js?v=89";
+import { LIGHT_SCHEMES } from "./look30.js?v=89";
+import { ICONS } from "./icons.js?v=89";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -16,11 +17,11 @@ function rotLocal(lx, ly, lz) {
 }
 
 const DIM_CALLOUTS = [
-  { pos: rotLocal(0, 0, 12.2), htmlZh: "主跨 <strong>208m</strong> · 改造宽 <strong>10.0m</strong>（现状 6.0m）", htmlEn: "Main Span <strong>208m</strong> · Width <strong>10.0m</strong> (Existing 6.0m)" },
-  { pos: rotLocal(-12, 2, 22.0), htmlZh: "日晷拱顶高 <strong>~20m</strong>（跨 31m）", htmlEn: "Sundial Arch <strong>~20m</strong> (Span 31m)" },
-  { pos: rotLocal(78, -10, 14.0), htmlZh: "东侧看台展宽 <strong>~25m</strong>", htmlEn: "East Plaza <strong>~25m</strong> Wide" },
-  { pos: rotLocal(-78, 12, 13.5), htmlZh: "西侧日落角展宽 <strong>~24m</strong>", htmlEn: "West Prow <strong>~24m</strong> Wide" },
-  { pos: rotLocal(65, -120, 6.5), htmlZh: "Z形总长 <strong>~612m</strong>", htmlEn: "Total Length <strong>~612m</strong>" },
+  { pos: rotLocal(0, 0, 12.2), htmlZh: "跨 E44 主跨 <strong>208m</strong> · 桥面宽 <strong>~6.6m</strong>", htmlEn: "Main Span <strong>208m</strong> · Width <strong>~6.6m</strong>" },
+  { pos: rotLocal(-12, 2, 22.0), htmlZh: "日晷拱顶离地 <strong>~20.5m</strong>", htmlEn: "Sundial Arch <strong>~20.5m</strong> above ground" },
+  { pos: rotLocal(78, -10, 14.0), htmlZh: "东侧看台展宽 <strong>~19.7m</strong>", htmlEn: "East Theatre <strong>~19.7m</strong> Wide" },
+  { pos: rotLocal(-78, 12, 13.5), htmlZh: "西侧观景台展宽 <strong>~22.9m</strong>", htmlEn: "West Terrace <strong>~22.9m</strong> Wide" },
+  { pos: rotLocal(65, -120, 6.5), htmlZh: "Z形中线总长 <strong>~732m</strong>", htmlEn: "Centreline <strong>~732m</strong>" },
   { pos: [250, 845, -2745], htmlZh: "哈利法塔 <strong>828m</strong> · 距桥 2.76km", htmlEn: "Burj Khalifa <strong>828m</strong> · 2.76km NNE" },
   { pos: [400, 35, -1350], htmlZh: "迪拜运河 · 商业湾 (距桥 1.4km)", htmlEn: "Dubai Water Canal (1.4km N)" }
 ];
@@ -28,6 +29,7 @@ const DIM_CALLOUTS = [
 // Time-of-day stops on the dial, mapped to the mood presets
 const TIME_STOPS = [
   { mood: "sunrise", hour: 9, clock: "09:00", zh: "晨曦破晓 · 早上", en: "Dawn Mist · Morning", shortZh: "早上", shortEn: "Morning", glow: "rgba(150,196,236,.30)", veil: "rgba(190,214,236,.55)" },
+  { mood: "noon", hour: 12.5, clock: "12:30", zh: "晴空正午 · 中午", en: "Clear Noon", shortZh: "中午", shortEn: "Noon", glow: "rgba(120,190,255,.30)", veil: "rgba(225,238,250,.55)" },
   { mood: "sunset", hour: 18.5, clock: "18:30", zh: "日落金辉 · 傍晚", en: "Golden Sunset · Dusk", shortZh: "傍晚", shortEn: "Dusk", glow: "rgba(246,170,96,.32)", veil: "rgba(246,170,96,.5)" },
   { mood: "night", hour: 21, clock: "21:00", zh: "前夜流光 · 夜晚", en: "Blue Hour · Night", shortZh: "夜晚", shortEn: "Night", glow: "rgba(96,126,255,.30)", veil: "rgba(40,60,140,.55)" }
 ];
@@ -120,8 +122,22 @@ export class BridgeUI {
       matWrap.appendChild(btn);
     });
 
+    // V30: night light schemes; choosing one also switches to night
+    const lightWrap = document.getElementById("light-buttons");
+    lightWrap.innerHTML = "";
+    Object.values(LIGHT_SCHEMES).forEach((ls) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "seg-btn" + (ls.id === (this.app.look?.scheme || "dual") ? " active" : "");
+      btn.dataset.light = ls.id;
+      btn.title = this.t(ls.labelZh, ls.labelEn);
+      btn.innerHTML = `<span class="swatch" style="background:${ls.dot}"></span><span>${this.t(ls.labelZh, ls.labelEn)}</span>`;
+      btn.addEventListener("click", () => this.app.setLightScheme(ls.id));
+      lightWrap.appendChild(btn);
+    });
+
     // V7: sliding gold glider behind the active segment of each group
-    [camWrap, moodWrap, matWrap].forEach((wrap) => {
+    [camWrap, moodWrap, matWrap, lightWrap].forEach((wrap) => {
       wrap.classList.add("seg-group");
       const g = document.createElement("span");
       g.className = "seg-glider";
@@ -137,6 +153,14 @@ export class BridgeUI {
     }
     requestAnimationFrame(() => this.updateGliders(true));
     setTimeout(() => this.updateGliders(true), 400);
+  }
+
+  refreshLightButtons() {
+    const wrap = document.getElementById("light-buttons");
+    if (!wrap) return;
+    wrap.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.light === this.app.look.scheme));
+    wrap.closest(".dock-row").classList.toggle("is-day", this.app.currentMoodId !== "night");
+    this.updateGliders();
   }
 
   updateGliders(instant = false) {
@@ -156,14 +180,14 @@ export class BridgeUI {
 
   // ---------------------------------------------------------------------------
   // Time-of-day dial (bottom right): a sundial ring, noon at the top, midnight at
-  // the bottom; three stops drive the old mood presets.
+  // the bottom; the stops drive the old mood presets.
   // ---------------------------------------------------------------------------
   setMood(id) {
     this.app.applyMood(id);
     if (TIME_STOPS.some((t) => t.mood === id)) this.timeMood = id;
     const wrap = document.getElementById("mood-buttons");
     wrap.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mood === id));
-    this.updateGliders();
+    this.refreshLightButtons();
     this.refreshTimeDial(true);
     const veil = document.getElementById("time-veil");
     if (veil) {
@@ -226,7 +250,7 @@ export class BridgeUI {
         <div class="td-label"></div>
       </div>
       <div class="td-chips"></div>`;
-    this._td = { host, R, C, pt, hour: (TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[2]).hour, raf: 0 };
+    this._td = { host, R, C, pt, hour: (TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[TIME_STOPS.length - 1]).hour, raf: 0 };
     host.querySelectorAll(".td-stop").forEach((g) => g.addEventListener("click", (e) => { e.stopPropagation(); this.setMood(g.dataset.mood); }));
     // drag the orb round the ring; release snaps to the nearest stop
     const svg = host.querySelector(".td-svg");
@@ -278,7 +302,7 @@ export class BridgeUI {
     const td = this._td; if (!td) return;
     const host = td.host;
     const white = !TIME_STOPS.some((t) => t.mood === this.app.currentMoodId);
-    const st = TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[2];
+    const st = TIME_STOPS.find((t) => t.mood === this.timeMood) || TIME_STOPS[TIME_STOPS.length - 1];
     host.classList.toggle("is-white", white);
     host.style.setProperty("--td-glow", st.glow);
     host.dataset.mood = st.mood;
@@ -343,12 +367,12 @@ export class BridgeUI {
     const prEl = document.getElementById("specs-proposed");
     exEl.innerHTML = BRIDGE_SPECS.existing
       .map(
-        (r) => `<div class="spec-row"><span class="k">${this.t(r.labelZh, r.labelEn)}</span><span class="v">${r.value}</span></div>`
+        (r) => `<div class="spec-row"><span class="k">${this.t(r.labelZh, r.labelEn)}</span><span class="v">${this.t(r.value, r.valueEn || r.value)}</span></div>`
       )
       .join("");
     prEl.innerHTML = BRIDGE_SPECS.proposed
       .map(
-        (r) => `<div class="spec-row"><span class="k">${this.t(r.labelZh, r.labelEn)}</span><span class="v">${r.value}</span></div>`
+        (r) => `<div class="spec-row"><span class="k">${this.t(r.labelZh, r.labelEn)}</span><span class="v">${this.t(r.value, r.valueEn || r.value)}</span></div>`
       )
       .join("");
   }
@@ -383,7 +407,7 @@ export class BridgeUI {
     const renderObj = RENDERS.find((r) => r.id === rId) || RENDERS[0];
 
     document.getElementById("detail-render-img").src = renderObj.file;
-    document.getElementById("detail-render-label").textContent = renderObj.slide;
+    document.getElementById("detail-render-label").textContent = this.t(renderObj.slide, renderObj.slideEn || renderObj.slide);
 
     const sw = document.getElementById("render-switcher");
     sw.innerHTML = "";
@@ -393,7 +417,7 @@ export class BridgeUI {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "render-mini-btn" + (i === this.activeDetailRenderIdx ? " active" : "");
-      b.textContent = rItem.slide;
+      b.textContent = this.t(rItem.slide, rItem.slideEn || rItem.slide);
       b.addEventListener("click", () => {
         this.activeDetailRenderIdx = i;
         this.renderDetailCard();
@@ -404,7 +428,7 @@ export class BridgeUI {
 
   galleryList() {
     const f = this.galleryFilter || "all";
-    return RENDERS.map((r, i) => i).filter((i) => f === "all" || (RENDERS[i].group || "ppt") === f);
+    return RENDERS.map((r, i) => i).filter((i) => f === "all" || (RENDERS[i].group || "day") === f);
   }
 
   buildModalThumbs() {
@@ -413,7 +437,7 @@ export class BridgeUI {
     RENDERS.forEach((r, idx) => {
       const div = document.createElement("div");
       div.className = "thumb-item";
-      div.dataset.group = r.group || "ppt";
+      div.dataset.group = r.group || "day";
       div.innerHTML = `<img src="${r.thumb}" alt="${r.titleEn}" loading="lazy" />`;
       div.addEventListener("click", () => this.openModalAt(idx, true));
       strip.appendChild(div);
@@ -428,13 +452,14 @@ export class BridgeUI {
     }
     const cats = [
       ["all", "全部", "All"],
-      ["ppt", "PPT 方案效果图", "Bid Renderings"],
-      ["blender", "Blender 渲染", "Blender Renders"],
+      ["day", "日出与白天", "Sunrise & Day"],
+      ["dusk", "黄昏", "Dusk"],
+      ["night", "夜景灯光", "Night Lighting"],
       ["site", "现状与区位", "Site & Context"]
     ];
     tabs.innerHTML = "";
     cats.forEach(([id, zh, en]) => {
-      const n = id === "all" ? RENDERS.length : RENDERS.filter((r) => (r.group || "ppt") === id).length;
+      const n = id === "all" ? RENDERS.length : RENDERS.filter((r) => (r.group || "day") === id).length;
       const b = document.createElement("button");
       b.type = "button";
       b.className = "gallery-tab" + ((this.galleryFilter || "all") === id ? " active" : "");
@@ -459,7 +484,7 @@ export class BridgeUI {
 
   openModalById(renderId) {
     this.galleryFilter = "all";
-    this.applyGalleryFilter();
+    this.buildModalThumbs();
     const idx = Math.max(0, RENDERS.findIndex((r) => r.id === renderId));
     this.openModalAt(idx, true);
   }
@@ -477,9 +502,13 @@ export class BridgeUI {
     const r = RENDERS[this.modalIndex];
     const pos = list.indexOf(this.modalIndex) + 1;
     document.getElementById("modal-img").src = r.file;
-    document.getElementById("modal-slide-badge").textContent = `${pos} / ${list.length} · ${r.slide}`;
+    document.getElementById("modal-slide-badge").textContent = `${pos} / ${list.length} · ${this.t(r.slide, r.slideEn || r.slide)}`;
     document.getElementById("modal-title").textContent = this.t(r.titleZh, r.titleEn);
     document.getElementById("modal-desc").textContent = this.t(r.descZh, r.descEn);
+
+    const vb = document.getElementById("modal-view3d");
+    vb.style.display = r.view ? "" : "none";
+    vb.onclick = () => this.openIn3D(r);
 
     document.querySelectorAll("#modal-thumbs .thumb-item").forEach((el, i) => {
       el.classList.toggle("active", i === this.modalIndex);
@@ -490,7 +519,23 @@ export class BridgeUI {
     this.modal.classList.remove("hidden");
   }
 
+  // leave the gallery and stand where the rendering was taken
+  openIn3D(r) {
+    if (!r?.view) return;
+    this.modal.classList.add("hidden");
+    this.detailCard.classList.add("closed");
+    this.hotspotElements.forEach((item) => item.el.classList.remove("selected"));
+    document.querySelectorAll("#camera-buttons .seg-btn").forEach((b) => b.classList.remove("active"));
+    this.updateGliders();
+    this.app.showRenderView(r.view);
+  }
+
   bindEvents() {
+    document.getElementById("detail-view3d").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const rid = this.activeHotspot?.renderIds[this.activeDetailRenderIdx];
+      this.openIn3D(RENDERS.find((r) => r.id === rid));
+    });
     document.getElementById("btn-close-detail").addEventListener("click", () => {
       this.detailCard.classList.add("closed");
       this.hotspotElements.forEach((item) => item.el.classList.remove("selected"));
@@ -520,6 +565,7 @@ export class BridgeUI {
       this.dimsVisible = !this.dimsVisible;
       btnDim3d.classList.toggle("active", this.dimsVisible);
       this.dimsLayer.style.display = this.dimsVisible ? "block" : "none";
+      document.body.classList.toggle("dims-on", this.dimsVisible);
     });
 
     document.getElementById("btn-gallery").addEventListener("click", () => {
@@ -609,6 +655,7 @@ export class BridgeUI {
       const b = document.querySelector(`#mood-buttons .seg-btn[data-mood="${activeMood}"]`);
       if (b) this.setActiveSegment(document.getElementById("mood-buttons"), b);
     }
+    this.refreshLightButtons();
     this.refreshTimeDial();
     if (activeMat) {
       const b = document.querySelector(`#material-buttons .seg-btn[data-mat="${activeMat}"]`);

@@ -660,7 +660,7 @@ html, body {
 
 .modal-image-wrap img {
   max-width: 100%;
-  max-height: calc(100vh - 240px);
+  max-height: calc(100vh - 330px);
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
@@ -708,7 +708,7 @@ html, body {
   gap: 10px;
   overflow-x: auto;
   padding: 12px 4px 2px;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .thumb-item {
@@ -1528,3 +1528,21 @@ body { font-family: var(--sans); }
 /* V28: no live blur behind panels. Over a moving 3D picture the browser recomputes it every frame. */
 *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 :root { --panel: rgba(8, 10, 17, 0.76); --glass-bg: rgba(9, 13, 25, 0.84); }
+
+/* V30: night light schemes + "see it in 3D" */
+.light-row { padding: 4px 8px 4px 4px !important; }
+.light-row .dock-group-label { font-size: 0.74rem; }
+#light-buttons .seg-btn { padding: 6px 12px 6px 9px; font-size: 0.68rem; letter-spacing: 0.06em; border-radius: 999px; }
+.light-row.is-day .seg-btn { opacity: 0.62; }
+.light-row.is-day .seg-btn:hover { opacity: 1; }
+.light-row.is-day .seg-glider { opacity: 0 !important; }
+.view3d-btn { align-self: flex-start; margin-top: 10px; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(229, 191, 120, 0.55); background: rgba(229, 191, 120, 0.12); color: #f7e6c2; font: inherit; font-size: 0.76rem; letter-spacing: 0.06em; cursor: pointer; transition: background 0.25s, color 0.25s; }
+.view3d-btn:hover { background: #e5bf78; color: #14110a; }
+
+/* V30: thumbnails centre when they fit and stay reachable when they do not */
+.thumb-strip::before, .thumb-strip::after { content: ""; margin: auto; }
+/* dimension labels and hotspot pins share the same spots: show one set at a time */
+body.dims-on .hotspot-pin { visibility: hidden; }
+@media (min-width: 769px) and (max-height: 800px) {
+  .detail-card, .specs-drawer { max-height: calc(100vh - 325px); }
+}

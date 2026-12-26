@@ -7,12 +7,13 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=88";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=88";
-import { BridgeUI } from "./ui.js?v=88";
-import { buildTraffic } from "./vehicles.js?v=88";
-import { DubaiAmbientAudio } from "./audio.js?v=88";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=88";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=89";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=89";
+import { BridgeUI } from "./ui.js?v=89";
+import { buildTraffic } from "./vehicles.js?v=89";
+import { DubaiAmbientAudio } from "./audio.js?v=89";
+import { Look30 } from "./look30.js?v=89";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=89";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -91,6 +92,7 @@ class SundialBridgeApp {
     this.frame = 0;
 
     this.initScene();
+    this.look = new Look30(this);
     this.initSkyAndStars();
     this.initLights();
     this.initPostProcessing();
@@ -182,8 +184,14 @@ class SundialBridgeApp {
       uSunGlow: { value: 0.14 },
       uDiscDir: { value: new THREE.Vector3(0, 0.05, -1) },
       uDisc: { value: 0.0 },
-      uCityGlow: { value: 1.0 }
+      uCityGlow: { value: 1.0 },
+      uClouds: { value: null }, uMilky: { value: null }, uCloudK: { value: 0 }, uMilkyK: { value: 0 },
+      uCloudCol: { value: new THREE.Color(0xffffff) }, uCloudShade: { value: new THREE.Color(0xffffff) }
     };
+    for (const [k, u] of [["uClouds", "./assets/textures/v30_clouds.jpg"], ["uMilky", "./assets/textures/v30_milky.jpg"]]) {
+      const t = new THREE.TextureLoader().load(u, () => { this.skyUniforms[k].value = t; });
+      t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = k === "uMilky" ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+    }
 
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -206,6 +214,7 @@ class SundialBridgeApp {
         uniform float uCityGlow;
         uniform vec3 uDiscDir;
         uniform float uDisc;
+        uniform sampler2D uClouds, uMilky; uniform float uCloudK, uMilkyK; uniform vec3 uCloudCol, uCloudShade;
         varying vec3 vWorldPos;
         void main() {
           vec3 dir = normalize(vWorldPos);
@@ -215,7 +224,14 @@ class SundialBridgeApp {
           float northArc = smoothstep(0.25, -0.85, dir.z);
           float lowBand = exp(-h * 22.0);
           col += vec3(0.95, 0.56, 0.24) * northArc * lowBand * uCityGlow * 0.26;
+          float az = atan(dir.z, dir.x) / 6.2831853, el = asin(clamp(dir.y, 0.0, 1.0)) / 1.5707963;
+          if (uMilkyK > 0.0) col += texture2D(uMilky, vec2(az, el)).rgb * uMilkyK * smoothstep(0.02, 0.12, h);
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          if (uCloudK > 0.0) {
+            // cirrus: denser towards the horizon, lit warm near the sun and pale away from it
+            float c = texture2D(uClouds, vec2(az * 2.0, clamp(0.06 + el * 1.25, 0.0, 0.98))).r * smoothstep(0.015, 0.10, h) * (1.0 - smoothstep(0.62, 0.95, h));
+            col = mix(col, mix(uCloudShade, uCloudCol, 0.25 + 0.75 * pow(sunDot, 2.0)), c * uCloudK);
+          }
           col += vec3(1.0, 0.68, 0.35) * pow(sunDot, 26.0) * uSunGlow;
           col += vec3(1.0, 0.85, 0.65) * pow(sunDot, 200.0) * uSunGlow * 0.5;
           // V22: small, soft sun disc (sunset / dawn), framed inside the arch from the drive view
@@ -223,6 +239,7 @@ class SundialBridgeApp {
           float disc = 1.0 - smoothstep(0.0085, 0.0115, ang);
           col = mix(col, vec3(1.0, 0.84, 0.6) * 1.18, disc * uDisc);
           col += vec3(1.0, 0.6, 0.3) * exp(-ang * 55.0) * 0.32 * uDisc;
+          col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -230,7 +247,7 @@ class SundialBridgeApp {
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 32, 24), skyMat);
     this.scene.add(this.skyDome);
 
-    const starCount = 750;
+    const starCount = 1500;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const theta = Math.random() * Math.PI * 2;
@@ -244,7 +261,7 @@ class SundialBridgeApp {
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
     this.starMat = new THREE.PointsMaterial({
       color: 0xdbe8ff,
-      size: 11.0,
+      size: 9.0,
       transparent: true,
       opacity: mood.starOpacity,
       depthWrite: false
@@ -294,7 +311,7 @@ class SundialBridgeApp {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
     })();
     this.lightPools = [];
-    const addPool = (lx, ly, y, w, h, color, op) => {
+    const addPool = (lx, ly, y, w, h, color, op, side) => {
       const m = new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: false });
       const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
       p.rotation.x = -Math.PI / 2;
@@ -302,13 +319,9 @@ class SundialBridgeApp {
       p.position.copy(rotLocalVec(lx, ly, y));
       p.renderOrder = 2;
       this.scene.add(p);
-      this.lightPools.push({ mat: m, base: op });
+      this.lightPools.push({ mat: m, base: op, side });
     };
-    addPool(-84, 10, -0.1, 80, 50, 0x0a7dff, 0.55);   // under the west prow
-    addPool(-32, -2, -0.15, 50, 34, 0x0a86ff, 0.6);  // under the west half of the span
-    addPool(2, 2, -0.15, 56, 34, 0xff7a12, 0.6);     // under the east half of the span
-    addPool(88, -37, 0.72, 50, 44, 0xffb878, 0.2);     // DXBIKE lawn
-    addPool(62, -6, 0.3, 70, 40, 0xff7a12, 0.25);     // east wing over the park edge
+    addPool(88, -37, 0.72, 50, 44, 0xffd9a8, 0.07);     // DXBIKE lawn
   }
 
   initPostProcessing() {
@@ -436,8 +449,30 @@ class SundialBridgeApp {
     this.flyTo(pos.toArray(), ARCH_PIVOT);
   }
 
-  flyTo(posArr, targetArr) {
-    this.stopFollow();
+  // close views of the renderings: free the orbit limits and lens until another view is chosen
+  setViewLimits(fov) {
+    const close = !!fov;
+    this.viewFov = close ? fov : 0;
+    this.controls.minDistance = close ? 1 : 16;
+    this.controls.maxPolarAngle = close ? Math.PI * 0.62 : Math.PI * 0.484;
+    this.camera.near = close ? 0.3 : 2.0;
+    this.camera.fov = close ? fov : 44;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // stand exactly where a rendering was taken: camera, lens, time of day and light scheme
+  showRenderView(v) {
+    if (v.scheme) this.setLightScheme(v.scheme);
+    if (v.mood !== this.currentMoodId) this.ui.setMood(v.mood);
+    this.setAutoRotate(false, true);
+    if (!v.follow) this.stopFollow(true);
+    if (v.follow) { this.setViewLimits(0); this.startFollow(v.follow); return; }
+    this.flyTo(v.pos, v.target, v.fov);
+  }
+
+  flyTo(posArr, targetArr, fov = 0) {
+    this.stopFollow(true);
+    this.setViewLimits(fov);
     this.flyAnim = {
       startPos: this.camera.position.clone(),
       endPos: new THREE.Vector3(...posArr),
@@ -461,10 +496,13 @@ class SundialBridgeApp {
       return tex;
     };
 
+    const cache = new Map();
+    this.tex30 = (url, metres, isColor) => {
+      const k = url + metres;
+      if (!cache.has(k)) { const t = loadTex(url, isColor); t.repeat.set(1 / metres, 1 / metres); cache.set(k, t); }
+      return cache.get(k);
+    };
     const textures = {
-      mashAlpha: loadTex("./assets/textures/mashrabiya_alpha.png", false),
-      mashColor: loadTex("./assets/textures/mashrabiya_color.png", true),
-      mashNormal: loadTex("./assets/textures/mashrabiya_normal.png", false),
       cycleColor: loadTex("./assets/textures/cycle_asphalt_color.jpg", true),
       cycleRough: loadTex("./assets/textures/cycle_asphalt_roughness.jpg", false),
       sideColor: loadTex("./assets/textures/sidewalk_color.jpg", true),
@@ -482,7 +520,7 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=88")
+    fetch("./assets/models/bridge_paths.json?v=89")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
@@ -494,7 +532,12 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        try { this.initStepSitters(root); } catch (e) { console.warn("step sitters", e); }
+        fetch("./assets/models/scene30.json?v=89").then((r) => r.json()).then((d) => {
+          this.look.buildPlants(d, this.scene);
+          this.look.buildStars(d.stars, this.scene);
+          this.initStepSitters(d.seats);
+          this.look.applyMood(this.currentMoodId);
+        }).catch((e) => console.warn("scene30", e));
         try { this.widenDistantBands(root); } catch (e) { console.warn("band widen", e); }
         this.applyMood(this.currentMoodId);
         this.applyMaterialTheme(this.currentMaterialId);
@@ -514,7 +557,7 @@ class SundialBridgeApp {
       return;
     }
     gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=88",
+      "./assets/models/sundial_bridge.glb?v=89",
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -529,124 +572,6 @@ class SundialBridgeApp {
     );
   }
 
-  applyTriplanar(mat, scale) {
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.triScale = { value: scale };
-      sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriNrm;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTriPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTriNrm = normalize(mat3(modelMatrix) * objectNormal);");
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", `#include <common>
-uniform float triScale;
-varying vec3 vTriPos;
-varying vec3 vTriNrm;
-vec4 triSample(sampler2D t) {
-  vec3 w = pow(abs(normalize(vTriNrm)), vec3(4.0));
-  w /= (w.x + w.y + w.z);
-  return texture2D(t, vTriPos.zy * triScale) * w.x + texture2D(t, vTriPos.xz * triScale) * w.y + texture2D(t, vTriPos.xy * triScale) * w.z;
-}`)
-        .replace("#include <map_fragment>", "diffuseColor *= triSample(map);")
-        .replace("#include <alphamap_fragment>", "diffuseColor.a *= triSample(alphaMap).g;");
-    };
-    mat.customProgramCacheKey = () => "triplanar" + scale;
-    mat.needsUpdate = true;
-  }
-
-  // V23c: the east panel's bottom edge is scalloped, which read as broken. Below a smooth line (the upper
-  // envelope of that edge, baked in east_rim.json) the panel is drawn as a solid white parapet, like the
-  // hull rim that hides the west panel's bottom.
-  applyEastRim(mat) {
-    const U = { uRimTex: { value: null }, uRimBox: { value: new THREE.Vector4(0, 0, 1, 0) }, uRimN: { value: new THREE.Vector2(1, 1) },
-      uRimCol: { value: new THREE.Color(0x9d9c98) }, uRimMR: { value: new THREE.Vector2(0.08, 0.26) } };
-    this.eastRimU = U;
-    fetch("./assets/models/east_rim.json?v=88").then((r) => r.json()).then((g) => {
-      const t = new THREE.DataTexture(new Float32Array(g.z), g.nx, g.ny, THREE.RedFormat, THREE.FloatType);
-      t.needsUpdate = true;
-      U.uRimTex.value = t;
-      U.uRimBox.value.set(g.x0, g.y0, g.cell, 1);
-      U.uRimN.value.set(g.nx, g.ny);
-    }).catch(() => {});
-    const prev = mat.onBeforeCompile;
-    mat.onBeforeCompile = (sh, r) => {
-      if (prev) prev(sh, r);
-      Object.assign(sh.uniforms, U);
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", `#include <common>
-uniform sampler2D uRimTex; uniform vec4 uRimBox; uniform vec2 uRimN; uniform vec3 uRimCol; uniform vec2 uRimMR;
-float rimZ(vec2 b) {
-  vec2 g = (b - uRimBox.xy) / uRimBox.z;
-  vec2 i0 = clamp(floor(g), vec2(0.0), uRimN - 2.0);
-  vec2 f = clamp(g - i0, 0.0, 1.0);
-  float a = texelFetch(uRimTex, ivec2(i0), 0).r, c = texelFetch(uRimTex, ivec2(i0) + ivec2(1, 0), 0).r;
-  float d = texelFetch(uRimTex, ivec2(i0) + ivec2(0, 1), 0).r, e = texelFetch(uRimTex, ivec2(i0) + ivec2(1, 1), 0).r;
-  if (min(min(a, c), min(d, e)) < -900.0) return -999.0;
-  return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
-}`)
-        .replace("#include <alphatest_fragment>", `float rimSolid = 0.0;
-if (uRimBox.w > 0.5) {
-  vec2 bxy = vec2(vTriPos.x, -vTriPos.z);
-  if (vTriPos.y < rimZ(bxy)) rimSolid = 1.0;
-}
-if (rimSolid > 0.5) { diffuseColor = vec4(uRimCol, 1.0); }
-#include <alphatest_fragment>`)
-        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (rimSolid > 0.5) metalnessFactor = uRimMR.x;")
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (rimSolid > 0.5) roughnessFactor = uRimMR.y;")
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif (rimSolid > 0.5) totalEmissiveRadiance *= 0.0;");
-    };
-    const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
-    mat.customProgramCacheKey = () => pk() + "|eastrim";
-  }
-
-  // V19 · night side-lighting like the renderings: everything west of the arch reads cyan,
-  // everything east reads amber, with a short cool-white band at the arch.
-  // mode "add": shell/deck surfaces get a coloured glow added; mode "tint": emissive is recoloured.
-  applySideGlow(mat, mode, k = 1.0) {
-    if (!this.sideGlowU) {
-      this.sideGlowU = {
-        uSideK: { value: 0.0 },
-        uSideCyan: { value: new THREE.Color(0x00a4ff) },
-        uSideAmber: { value: new THREE.Color(0xff6a08) },
-        uSideWhite: { value: new THREE.Color(0xcfe6ff) },
-        uSideArch: { value: -16.0 },
-        uSideMix: { value: 1.0 }
-      };
-    }
-    if (mat.userData.sideGlow) return;
-    mat.userData.sideGlow = mode;
-    const U = this.sideGlowU;
-    const prev = mat.onBeforeCompile;
-    mat.onBeforeCompile = (sh, r) => {
-      if (prev) prev(sh, r);
-      Object.assign(sh.uniforms, U);
-      if (!sh.vertexShader.includes("vSideW")) {
-        sh.vertexShader = sh.vertexShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vSideW;")
-          .replace("#include <fog_vertex>", "#include <fog_vertex>\nvSideW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      }
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", `#include <common>
-varying vec3 vSideW;
-uniform float uSideK; uniform vec3 uSideCyan; uniform vec3 uSideAmber; uniform vec3 uSideWhite; uniform float uSideArch; uniform float uSideMix;
-vec3 sideColor() {
-  float lx = vSideW.x * ${C41.toFixed(5)} + vSideW.z * ${S41.toFixed(5)};
-  vec3 c = mix(uSideCyan, uSideAmber, smoothstep(uSideArch - 7.0, uSideArch + 7.0, lx));
-  float w = 1.0 - smoothstep(3.0, 10.0, abs(lx - uSideArch));
-  return mix(c, uSideWhite, w * 0.85);
-}
-float sideReach() {
-  float lx = vSideW.x * ${C41.toFixed(5)} + vSideW.z * ${S41.toFixed(5)};
-  float ly = vSideW.x * ${S41.toFixed(5)} - vSideW.z * ${C41.toFixed(5)};
-  return (1.0 - smoothstep(115.0, 145.0, abs(lx - uSideArch))) * (1.0 - smoothstep(70.0, 110.0, abs(ly)));
-}`)
-        .replace("#include <emissivemap_fragment>", mode === "tint"
-          ? "#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance * sideColor() * 1.6, uSideMix);"
-          : `#include <emissivemap_fragment>\ntotalEmissiveRadiance += sideColor() * uSideK * ${k.toFixed(3)} * smoothstep(3.0, 6.0, vSideW.y) * sideReach();`);
-    };
-    const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
-    mat.customProgramCacheKey = () => pk() + "|side-" + mode + k;
-    mat.needsUpdate = true;
-  }
-
   // V27: every LED line is one long tube (radius in uv.x). Far away a 6-11 cm tube drops below one pixel and
   // breaks into dashes, so each tube is grown along its normals to stay at least ~1.6 px thick on screen, with
   // only a slight dimming. Up close it keeps its real size.
@@ -654,7 +579,7 @@ float sideReach() {
     this.bandPix = { value: 0.001 };
     const done = new Set();
     root.traverse((o) => {
-      if (!o.isMesh || !/LED_(Lines|Soffit)/.test(o.name) || done.has(o.material)) return;
+      if (!o.isMesh || !/^LED/.test(o.name) || done.has(o.material)) return;
       const m = o.material;
       done.add(m);
       const prev = m.onBeforeCompile;
@@ -737,68 +662,26 @@ float bandD, bandW;
     });
   }
 
-  // V20: people sitting on the seating steps under the mashrabiya canopies, chatting in small groups
-  initStepSitters(root) {
-    let led = null;
-    root.traverse((o) => { if (o.name === "V16_Step_Lights") led = o; });
-    if (!led) return;
-    root.updateMatrixWorld(true);
-    const pos = led.geometry.attributes.position;
-    const v = new THREE.Vector3();
-    const levels = new Map(); // nosing height -> points
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(led.matrixWorld);
-      const key = Math.round(v.y * 100);
-      if (![872, 917, 962, 1007].includes(key)) continue;
-      if (!levels.has(key)) levels.set(key, []);
-      levels.get(key).push(v.clone());
-    }
-    const nearest = (arr, p) => {
-      let best = null, bd = 1e9;
-      for (const q of arr) { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; best = q; } }
-      return [best, Math.sqrt(bd)];
-    };
-    const rc = new THREE.Raycaster();
-    const keys = [872, 917, 962];
+  // people sitting on the front edge of the timber steps, chatting in small groups (edges measured on the model)
+  initStepSitters(rows) {
     this.stepSitters = [];
-    const taken = [];
-    // west steps sit under the west canopy; the east grandstand faces the park
-    const zones = [
-      { lx0: 66, lx1: 118, n: 6 } // V26: fewer people, the user found the bridge crowded
-    ];
-    for (const z of zones) {
-      let tries = 0, placed = 0;
-      while (placed < z.n && tries++ < 900) {
-        const key = keys[Math.floor(Math.random() * keys.length)];
-        const arr = levels.get(key); const up = levels.get(key + 45);
-        if (!arr || !up) continue;
-        const p = arr[Math.floor(Math.random() * arr.length)];
-        const lx = p.x * C41 + p.z * S41;
-        if (lx < z.lx0 || lx > z.lx1) continue;
-        const [q, dq] = nearest(up, p);
-        if (!q || dq < 0.25 || dq > 1.6) continue;
-        const dir = new THREE.Vector3(q.x - p.x, 0, q.z - p.z).normalize(); // towards the higher step
-        const seat = p.clone().addScaledVector(dir, 0.32);
-        if (taken.some((t) => t.distanceTo(seat) < 0.75)) continue;
-        rc.set(new THREE.Vector3(seat.x, p.y + 0.4, seat.z), new THREE.Vector3(0, -1, 0));
-        rc.far = 0.8;
-        const hit = rc.intersectObject(root, true).find((h) => !/LED/.test(h.object.material?.name || ""));
-        if (!hit || hit.point.y < p.y - 0.05) continue;
-        // a small group: 1-3 people side by side along the step
-        const side = new THREE.Vector3(-dir.z, 0, dir.x);
-        const g = Math.random() < 0.25 ? 1 : Math.random() < 0.6 ? 2 : 3;
-        for (let j = 0; j < g && placed < z.n; j++) {
-          const sp = new THREE.Vector3(seat.x, hit.point.y, seat.z).addScaledVector(side, (j - (g - 1) / 2) * 0.62);
-          if (taken.some((t) => t.distanceTo(sp) < 0.55)) continue;
-          taken.push(sp);
-          const rig = makePedestrian({ arab: z.lx0 < 0 ? 0.6 : 0.45 });
-          rig.group.position.copy(sp);
-          rig.group.lookAt(sp.x - dir.x, sp.y, sp.z - dir.z); // face down the steps
-          this.scene.add(rig.group); this.people.add(rig.group);
-          const look = g === 1 ? 0 : j === 0 ? 1 : j === g - 1 ? -1 : (Math.random() < 0.5 ? -1 : 1);
-          this.stepSitters.push({ rig, look, talk: g > 1 ? 0.6 + Math.random() * 0.4 : 0.15, seed: Math.random() * 10 });
-          placed++;
-        }
+    const taken = [], good = rows.filter((r) => r.p.length > 20 && r.p[0][1] > 8.4);
+    let placed = 0, tries = 0;
+    while (placed < 8 && tries++ < 400 && good.length) {
+      const r = good[Math.floor(Math.random() * good.length)], i = 4 + Math.floor(Math.random() * (r.p.length - 8));
+      const e = new THREE.Vector3(...r.p[i]), out = new THREE.Vector3(...r.out[i]).setY(0).normalize(), side = new THREE.Vector3(-out.z, 0, out.x);
+      const seat = e.clone().addScaledVector(out, -0.2);
+      if (Math.abs(r.p[i][1] - r.p[i + 1][1]) > 0.02 || taken.some((t) => t.distanceTo(seat) < 7)) continue;
+      taken.push(seat);
+      const g = Math.random() < 0.3 ? 1 : 2;
+      for (let j = 0; j < g && placed < 8; j++) {
+        const sp = seat.clone().addScaledVector(side, (j - (g - 1) / 2) * 0.68);
+        const rig = makePedestrian({ arab: 0.25, noBag: true });
+        rig.group.position.copy(sp);
+        rig.group.lookAt(sp.x + out.x, sp.y, sp.z + out.z);
+        this.scene.add(rig.group); this.people.add(rig.group);
+        this.stepSitters.push({ rig, look: g === 1 ? 0 : j === 0 ? 1 : -1, talk: g > 1 ? 0.7 : 0.15, seed: Math.random() * 10 });
+        placed++;
       }
     }
     this.stepSitters.forEach((st) => st.rig.sit(0, st.look, st.talk, st.seed));
@@ -814,6 +697,7 @@ float bandD, bandW;
       let mat = obj.material;
       const mName = mat?.name || "";
       const pName = obj.parent?.name || "";
+      if (this.look.bind(obj, this.tex30, this.groups)) { this.rememberMat(obj.material); return; }
 
       // V11: steady warm light sources get their own material (not the pulsing bridge LEDs)
       if (mName.includes("Mat_LED_Gold") && (/Streetlights_Lamps|Park_Bollards/.test(name + pName))) {
@@ -839,50 +723,7 @@ float bandD, bandW;
         return;
       }
 
-      if (mName.includes("Mat_Shell_White") || mName.includes("Mat_OBJ_Arch")) {
-        this.groups.shell.push(mat);
-        this.applySideGlow(mat, "add");
-      } else if (mName.includes("Mat_Glass_Pavilion")) {
-        mat.transparent = true;
-        mat.opacity = 0.42;
-        mat.roughness = 0.08;
-        mat.metalness = 0.25;
-        mat.side = THREE.DoubleSide;
-        mat.needsUpdate = true;
-      } else if (mName.includes("Mat_Canopy_West")) {
-        // V16 mashrabiya on the curved aluminium end panels: world-space (triplanar) pattern, no UV seams
-        mat.map = tex.mashColor;
-        mat.alphaMap = tex.mashAlpha;
-        mat.metalness = 0.55;
-        mat.roughness = 0.38;
-        this.applyTriplanar(mat, 1 / 3.3);
-        mat.alphaTest = 0.42;
-        mat.alphaToCoverage = true; // V21: soft MSAA edges on the perforations, no sparkle at distance
-        mat.transparent = false;
-        mat.side = THREE.DoubleSide;
-        mat.emissive = new THREE.Color(0x1f86ff);
-        mat.emissiveIntensity = 0.52;
-        mat.needsUpdate = true;
-        this.groups.canopyWest.push(mat);
-      } else if (mName.includes("Mat_Canopy_East")) {
-        // V16 mashrabiya on the curved aluminium end panels: world-space (triplanar) pattern, no UV seams
-        mat.map = tex.mashColor;
-        mat.alphaMap = tex.mashAlpha;
-        mat.metalness = 0.55;
-        mat.roughness = 0.38;
-        this.applyTriplanar(mat, 1 / 3.3);
-        mat.alphaTest = 0.42;
-        mat.alphaToCoverage = true; // V21: soft MSAA edges on the perforations, no sparkle at distance
-        mat.transparent = false;
-        mat.side = THREE.DoubleSide;
-        mat.emissive = new THREE.Color(0xff8420);
-        mat.emissiveIntensity = 0.52;
-        // V23f: the user wants mashrabiya all the way down to the straight line, so no solid rim band
-        mat.needsUpdate = true;
-        this.groups.canopyEast.push(mat);
-      } else if (mName.includes("Mat_Brushed_Steel")) {
-        this.groups.steel.push(mat);
-      } else if (mName.includes("Mat_CycleTrack_Red")) {
+      if (mName.includes("Mat_CycleTrack_Red")) {
         // Dubai RTA red cycle-track asphalt
         mat.color.set(0xa23a2a); mat.roughness = 0.88; mat.metalness = 0.0;
         mat.emissive = new THREE.Color(0xff9a5a); mat.emissiveIntensity = 0;
@@ -891,52 +732,6 @@ float bandD, bandW;
         mat.color.set(0xcbbfa9); mat.roughness = 0.92; mat.metalness = 0.0;
         mat.emissive = new THREE.Color(0xffc98e); mat.emissiveIntensity = 0;
         this.groups.cityLinks.push(mat);
-      } else if (mName.includes("Mat_Kerb_Concrete")) {
-        mat.color.set(0xdedad2); mat.roughness = 0.85; mat.metalness = 0.0;
-        this.applySideGlow(mat, "add", 1.8);
-        this.groups.highway.push(mat);
-      } else if (mName.includes("Mat_Cycle_Track")) {
-        mat.map = tex.cycleColor;
-        mat.roughnessMap = tex.cycleRough;
-        mat.needsUpdate = true;
-        this.groups.cycle.push(mat);
-        this.applySideGlow(mat, "add", 1.35);
-      } else if (mName.includes("Mat_Sidewalk_Amber")) {
-        mat.map = tex.sideColor;
-        mat.roughnessMap = tex.sideRough;
-        mat.needsUpdate = true;
-        this.groups.sidewalk.push(mat);
-        this.applySideGlow(mat, "add", 2.8);
-      } else if (mName.includes("Mat_Timber_Teak")) {
-        mat.map = tex.timberColor;
-        mat.roughnessMap = tex.timberRough;
-        mat.needsUpdate = true;
-        this.groups.timber.push(mat);
-        this.applySideGlow(mat, "add", 2.2);
-      } else if (/Mat_LED_Strip\d/.test(mName)) {
-        // V12 linear light lines along the deck: cyan (west) -> white (arch) -> gold (east), steady
-        const k = parseInt(mName.match(/Mat_LED_Strip(\d)/)[1], 10);
-        // V16b: like the renderings, the west half reads clearly cyan and the east half gold, white only at the arch
-        const LED_PAL = [0x12b8ff, 0x1fc8ff, 0x7fdcff, 0xeef4ff, 0xffc57a, 0xffa23c, 0xff8a1e];
-        const c = new THREE.Color(LED_PAL[k]);
-        mat.color.copy(c).multiplyScalar(0.6);
-        mat.emissive = new THREE.Color(0xffffff);
-        this.applySideGlow(mat, "tint");
-        mat.emissiveIntensity = 2.6;
-        mat.side = THREE.DoubleSide;
-        // V20: the lines sit flush on the shell; pull them forward in depth so they never z-fight (flicker)
-        mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
-        obj.castShadow = false;
-        obj.receiveShadow = false;
-        this.groups.ledLines.push(mat);
-      } else if (mName.includes("Mat_LED_Letter_White")) {
-        // V21: white outline on the DXBIKE letters
-        mat.color.set(0xffffff);
-        mat.emissive = new THREE.Color(0xeef6ff);
-        mat.emissiveIntensity = 1.7;
-        mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
-        obj.castShadow = false;
-        obj.receiveShadow = false;
       } else if (mName.includes("Mat_LED_Cyan")) {
         mat.color.set(0x38e8ff);
         mat.emissive = new THREE.Color(0x24d4ff);
@@ -975,7 +770,6 @@ float bandD, bandW;
         mat.envMapIntensity = 0.12;
         this.groups.highway.push(mat);
       } else if (mName.includes("Mat_Highway_Asphalt") || mName.includes("Mat_Local_Road")) {
-        if (mName.includes("Mat_Local_Road")) this.applySideGlow(mat, "add", 1.6);
         if (mName.includes("Mat_Highway_Asphalt")) {
           mat.map = tex.highwayColor;
           mat.roughnessMap = tex.highwayRough;
@@ -1002,6 +796,14 @@ float bandD, bandW;
         mat.roughness = 0.32;
         mat.metalness = 0.35;
         mat.emissiveIntensity = mName.includes("Midrise") ? 0.95 : 1.35;
+        // most rooms are dark at night: light only scattered groups of windows, warm with a few cool ones
+        mat.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWc;").replace("#include <fog_vertex>", "#include <fog_vertex>\nvWc = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWc; float hc(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }")
+            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+{ float a = hc(floor(vWc / vec3(9.0, 7.0, 9.0))), b = hc(floor(vWc / vec3(46.0, 38.0, 46.0)) + 3.0);
+  totalEmissiveRadiance *= step(0.80 - 0.22 * b, a) * (0.7 + 2.2 * fract(a * 37.0)) * mix(vec3(1.0), vec3(0.62, 0.85, 1.25), step(0.8, fract(a * 91.0))); }`);
+        };
         mat.needsUpdate = true;
         obj.castShadow = false;
         this.groups.skyline.push(mat);
@@ -1033,15 +835,13 @@ float bandD, bandW;
         obj.castShadow = false;
       }
 
-      if (mat && !this.originalMatProps.has(mat)) {
-        this.originalMatProps.set(mat, {
-          color: mat.color.clone(),
-          roughness: mat.roughness,
-          metalness: mat.metalness,
-          map: mat.map
-        });
-      }
+      this.rememberMat(mat);
     });
+  }
+
+  rememberMat(mat) {
+    if (!mat || this.originalMatProps.has(mat)) return;
+    this.originalMatProps.set(mat, { color: mat.color.clone(), roughness: mat.roughness, metalness: mat.metalness, map: mat.map });
   }
 
   initDynamicAgents(paths) {
@@ -1096,13 +896,13 @@ float bandD, bandW;
     // 2. Cyclists on the Z-shaped fast-current track (both directions)
     const buildCurve = (pts) => new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
     const curves = [
-      { curve: buildCurve(paths.cyclePathEastbound), color: 0x38e8ff },
-      { curve: buildCurve(paths.cyclePathWestbound), color: 0xffbe4d }
+      { curve: buildCurve(paths.cyclePathEastbound), color: 0xfff4dc },
+      { curve: buildCurve(paths.cyclePathWestbound), color: 0xfff4dc }
     ];
     this.cycleCurves = curves.map((c) => c.curve);
     // V9: articulated road cyclists (spoked wheels, IK legs on the cranks)
     curves.forEach(({ curve, color }) => {
-      const n = 3; // V26: calmer still (was 4)
+      const n = 4; // V26: calmer still (was 4)
       for (let i = 0; i < n; i++) {
         const rig = makeCyclist(color);
         this.scene.add(rig.group); this.people.add(rig.group);
@@ -1117,21 +917,15 @@ float bandD, bandW;
       rig.group.userData.rig = rig;
       return rig.group;
     };
-    const df = paths.deckFrame;
-    if (df) {
-      const o = new THREE.Vector3(...df.origin);
-      const ax = new THREE.Vector3(...df.axis).normalize();
-      const lat = new THREE.Vector3(...df.lateral).normalize();
-      for (let i = 0; i < 3; i++) { // V26: 3 deck walkers (was 6)
-        const side = i % 2 === 0 ? df.nLeft + 0.75 : df.nLeft + 1.45;
-        const dir = i % 3 === 0 ? -1 : 1;
-        this.walkerAgents.push({
-          mesh: makePerson(0.75), kind: "deck", o, ax, lat, n: side + rnd(-0.15, 0.15), y: df.deckY,
-          t: rnd(-40, 3), tMin: -41, tMax: 3.5, dir, mps: rnd(0.9, 1.4), phase: Math.random() * 6
-        });
-      }
+    if (paths.walkPath) {
+      const wc = buildCurve(paths.walkPath), L = wc.getLength();
+      [0.12, 0.3, 0.47, 0.5, 0.71, 0.9].forEach((u, i) => {
+        const mps = i === 4 ? 2.7 : rnd(1.0, 1.4), dir = i % 2 ? -1 : 1; // the fifth one is a jogger
+        const m = i === 4 ? (() => { const r = makePedestrian({ arab: 0, kind: "sport" }); this.scene.add(r.group); this.people.add(r.group); r.group.userData.rig = r; return r.group; })() : makePerson(0.2);
+        this.walkerAgents.push({ mesh: m, kind: "deck", curve: wc, u, dir, mps, speed: mps / L, off: dir * 0.38, phase: Math.random() * 6 });
+      });
     }
-    if (paths.branchRampPath && paths.branchRampPath.length > 3) {
+    if (false) { // V30: the old branch-ramp path does not exist in the new model
       const rampCurve = buildCurve(paths.branchRampPath);
       for (let i = 0; i < 2; i++) {
         this.walkerAgents.push({ mesh: makePerson(), kind: "curve", curve: rampCurve, u: i / 2, dir: i % 2 === 0 ? 1 : -1, speed: rnd(0.008, 0.012), phase: Math.random() * 6 });
@@ -1243,7 +1037,8 @@ float bandD, bandW;
   // First-person follow cameras: drive along E44, ride on the deck, walk the sidewalk
   // ---------------------------------------------------------------------------
   startFollow(kind) {
-    this.stopFollow();
+    this.stopFollow(true);
+    this.setViewLimits(0);
     this.flyAnim = null;
     this.setAutoRotate(false, true);
     if (kind === "drive" && this.highwayLanes?.length) {
@@ -1255,7 +1050,7 @@ float bandD, bandW;
     } else if (kind === "walk") {
       const w = this.walkerAgents.find((a) => a.kind === "deck");
       if (!w) return;
-      w.dir = 1; w.t = -40;
+      w.dir = 1; w.u = 0.36;
       w.mesh.visible = false;
       this.follow = { kind, agent: w };
     } else {
@@ -1345,7 +1140,7 @@ float bandD, bandW;
     this.driveSun.visible = true;
   }
 
-  stopFollow() {
+  stopFollow(moving = false) {
     if (!this.follow) return;
     if (this.follow.kind === "walk") this.follow.agent.mesh.visible = true;
     this.follow = null;
@@ -1354,7 +1149,7 @@ float bandD, bandW;
     this.camera.fov = 44;
     this.camera.updateProjectionMatrix();
     // hand the orbit pivot back to the arch
-    this.recentreOnArch();
+    if (!moving) this.recentreOnArch();
   }
 
   updateFollow(dt) {
@@ -1378,7 +1173,7 @@ float bandD, bandW;
     } else {
       const a = f.agent;
       pos = a.mesh.position.clone().addScaledVector(up, 1.62);
-      look = pos.clone().addScaledVector(a.ax, 20 * a.dir).addScaledVector(up, 0.8);
+      look = a.curve.getPointAt(Math.min(1, Math.max(0, a.u + (18 / 660) * a.dir))).addScaledVector(up, 1.75);
     }
     this.camera.position.lerp(pos, Math.min(1, dt * 8));
     this.controls.target.lerp(look, Math.min(1, dt * 8));
@@ -1405,11 +1200,15 @@ float bandD, bandW;
       }
     }
     if (this.follow?.kind === "drive" && this.follow.lane !== this.driveLane(moodId)) {
-      requestAnimationFrame(() => this.startFollow("drive"));
+      requestAnimationFrame(() => { if (this.follow?.kind === "drive") this.startFollow("drive"); });
     }
-    this.skyUniforms.uSunGlow.value = moodId === "night" || moodId === "maquette" ? 0.14 : 0.88;
+    this.skyUniforms.uSunGlow.value = moodId === "night" || moodId === "maquette" ? 0.10 : moodId === "noon" ? 0.3 : 0.88;
     if (this.skyDiscBase) this.skyUniforms.uSunGlow.value = 0.34; // V22: soft glow only, the sun itself stays small
-    this.skyUniforms.uCityGlow.value = moodId === "night" ? 1.0 : 0.0;
+    this.skyUniforms.uCityGlow.value = moodId === "night" ? 0.32 : 0.0;
+    this.skyUniforms.uMilkyK.value = moodId === "night" ? 0.95 : 0;
+    this.skyUniforms.uCloudK.value = m.cloud || 0;
+    this.skyUniforms.uCloudCol.value.set(m.cloudCol || "#ffffff");
+    this.skyUniforms.uCloudShade.value.set(m.cloudShade || "#ffffff");
 
     this.scene.fog.color.set(m.fogColor);
     this.scene.fog.density = m.fogDensity;
@@ -1433,8 +1232,6 @@ float bandD, bandW;
     this.groups.ledCyan.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity));
     this.groups.ledGold.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity));
     this.groups.ledArch.forEach((mat) => (mat.emissiveIntensity = m.ledIntensity * 0.82));
-    this.groups.canopyWest.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
-    this.groups.canopyEast.forEach((mat) => (mat.emissiveIntensity = m.canopyGlow));
     [...this.groups.canopyWest, ...this.groups.canopyEast].forEach((mat) => {
       if (mat.userData.themeColor) mat.color.copy(mat.userData.themeColor).multiplyScalar(moodId === "night" ? 0.3 : 1.0);
     });
@@ -1464,7 +1261,7 @@ float bandD, bandW;
     this.groups.pathLights.forEach((l) => (l.emissiveIntensity = night ? 1.7 : dusk ? 0.8 : 0.1));
     this.groups.cityLinks.forEach((l) => (l.emissiveIntensity = night ? 0.1 : 0.0));
     this.groups.ledLines.forEach((l) => (l.emissiveIntensity = night ? 2.3 : dusk ? 1.3 : 0.0));
-    if (this.sideGlowU) this.sideGlowU.uSideK.value = night ? (m.shellSideGlow ?? 0.0) : 0.0;
+    this.look.applyMood(moodId);
     (this.lightPools || []).forEach((lp) => { lp.mat.opacity = night ? lp.base : 0; lp.mat.visible = night; });
     this.groups.shell.forEach((sm) => {
       if (!sm.emissive) return;
@@ -1472,7 +1269,7 @@ float bandD, bandW;
       sm.emissiveIntensity = night ? 0.0 : dusk ? 0.035 : 0.0;
       // V16b: at night the white shell steps back so the cyan / gold light lines read, as in the renderings
       if (!sm.userData.dayColor) sm.userData.dayColor = sm.color.clone();
-      if (moodId !== "maquette") sm.color.copy(sm.userData.dayColor).multiplyScalar(night ? 0.38 : 1.0);
+      sm.color.copy(sm.userData.dayColor).multiplyScalar(night ? 0.38 : 1.0);
       sm.envMapIntensity = night ? 0.3 : 0.45;
     });
 
@@ -1484,13 +1281,14 @@ float bandD, bandW;
         m2.color.set(0xc8cfd9);
         m2.roughness = 0.78;
       });
-      this.groups.ground.forEach((m2) => m2.color.set(0xdde2ea));
+      const plain = (arr, c) => arr.forEach((m2) => { m2.color.set(c); if (m2.map) { m2.userData.map30 = m2.map; m2.map = null; m2.needsUpdate = true; } });
+      plain(this.groups.ground, 0xdde2ea); plain(this.groups.cycle, 0xb9c3d4); plain(this.groups.sidewalk, 0xe6e4df); plain(this.groups.timber, 0xdcd6cc); plain(this.groups.highway, 0xc8cfd9);
+      plain(this.groups.parkGrass, 0xd5dbd3);
       this.groups.canalWater.forEach((m2) => {
         m2.color.set(0x1f5ca8);
         m2.emissive.set(0x133e75);
         m2.emissiveIntensity = 0.25;
       });
-      this.groups.parkGrass.forEach((m2) => m2.color.set(0xcbd4c7));
       this.groups.foliage.forEach((m2) => m2.color.set(0xb8c4b4));
     } else {
       [...this.groups.skyline, ...this.groups.villas, ...this.groups.highway, ...this.groups.ground, ...this.groups.canalWater, ...this.groups.parkGrass, ...this.groups.foliage].forEach((m2) => {
@@ -1501,31 +1299,44 @@ float bandD, bandW;
         }
       });
       if (moodId === "sunset") {
-        this.groups.ground.forEach((m2) => m2.color.set(0x8a7766));
+        this.groups.ground.forEach((m2) => m2.color.multiplyScalar(0.86));
         this.groups.highway.forEach((m2) => (m2.roughness = 0.72));
+      } else if (moodId === "noon") {
+        this.groups.highway.forEach((m2) => (m2.roughness = 0.9));
       } else if (moodId === "sunrise") {
-        this.groups.ground.forEach((m2) => m2.color.set(0x5b524a));
+        this.groups.ground.forEach((m2) => m2.color.multiplyScalar(0.92));
         this.groups.highway.forEach((m2) => (m2.roughness = 2.6)); // V27: no glaring sun patch in the morning (multiplies the roughness map)
       } else {
         this.groups.highway.forEach((m2) => (m2.roughness = 0.78));
         // V19: deep night like the renderings: dark massing so only the bridge light reads
-        const dim = (arr, f) => arr.forEach((m2) => m2.color.multiplyScalar(f));
+        const blue = new THREE.Color(0.62, 0.86, 1.62);
+        const dim = (arr, f) => arr.forEach((m2) => m2.color.multiplyScalar(f).multiply(blue));
         dim(this.groups.skyline, 0.3);
         dim(this.groups.villas, 0.42);
-        dim(this.groups.highway, 0.55);
-        dim(this.groups.ground, 0.45);
-        dim(this.groups.parkGrass, 0.42);
+        this.groups.highway.forEach((m2) => { m2.color.multiplyScalar(0.62); m2.color.b *= 1.25; });
+        this.groups.ground.forEach((m2) => { const p = m2.name === "M30_Paving"; m2.color.r *= p ? 0.10 : 0.115; m2.color.g *= p ? 0.112 : 0.16; m2.color.b *= p ? 0.15 : 0.30; });
+        dim(this.groups.parkGrass, 0.3);
         dim(this.groups.foliage, 0.45);
       }
       [...this.groups.cycle, ...this.groups.sidewalk, ...this.groups.timber].forEach((m2) => {
-        const base = m2.userData.themeColor || this.originalMatProps.get(m2)?.color;
-        if (base) m2.color.copy(base).multiplyScalar(moodId === "night" ? 0.42 : 1.0);
+        const o30 = this.originalMatProps.get(m2);
+        if (m2.userData.map30) { m2.map = m2.userData.map30; m2.userData.map30 = null; m2.needsUpdate = true; }
+        const base = m2.userData.themeColor || o30?.color;
+        if (base) m2.color.copy(base).multiplyScalar(moodId === "night" ? 0.6 : 1.0);
+        // low warm sun turns the blue track almost black: lift it so it stays cobalt as in the renderings
+        if (base && (moodId === "sunrise" || moodId === "sunset") && this.groups.cycle.includes(m2)) { m2.color.r *= 1.35; m2.color.g *= 1.7; m2.color.b *= 1.9; }
       });
       this.groups.canalWater.forEach((m2) => {
         m2.emissive.set(0x051833);
         m2.emissiveIntensity = 0.45;
       });
     }
+  }
+
+  setLightScheme(id) {
+    this.look.setScheme(id);
+    if (this.currentMoodId !== "night") this.ui.setMood("night");
+    else this.ui.refreshLightButtons();
   }
 
   applyMaterialTheme(themeId) {
@@ -1566,7 +1377,7 @@ float bandD, bandW;
         mat.roughness = orig.roughness;
       }
       mat.userData.themeColor = mat.color.clone();
-      if (this.currentMoodId === "night") mat.color.multiplyScalar(0.42);
+      if (this.currentMoodId === "night") mat.color.multiplyScalar(0.6);
       mat.needsUpdate = true;
     });
   }
@@ -1640,22 +1451,13 @@ float bandD, bandW;
 
     // Pedestrians
     for (const wk of this.walkerAgents) {
-      if (wk.kind === "deck") {
-        wk.t += wk.dir * wk.mps * dt;
-        if (wk.t > wk.tMax) { wk.t = wk.tMax; wk.dir = -1; }
-        if (wk.t < wk.tMin) { wk.t = wk.tMin; wk.dir = 1; }
-        const p = wk.o.clone().addScaledVector(wk.ax, wk.t).addScaledVector(wk.lat, wk.n);
-        p.y = wk.y;
-        wk.mesh.position.copy(p);
-        const fwd = wk.ax.clone().multiplyScalar(wk.dir);
-        wk.mesh.lookAt(p.x + fwd.x, p.y, p.z + fwd.z);
-        if (rigDue(wk.mesh, F, pi++)) wk.mesh.userData.rig?.update(elapsed * wk.mps * 4.6 + wk.phase, wk.mps);
-      } else {
+      {
         wk.u += wk.dir * wk.speed * dt;
         if (wk.u >= 1.0) { wk.u = 1.0; wk.dir = -1; }
         else if (wk.u <= 0.0) { wk.u = 0.0; wk.dir = 1; }
         const pt = wk.curve.getPointAt(wk.u);
         const tn = wk.curve.getTangentAt(wk.u).multiplyScalar(wk.dir);
+        if (wk.off) pt.add(new THREE.Vector3(-tn.z, 0, tn.x).setY(0).normalize().multiplyScalar(Math.abs(wk.off)));
         wk.mesh.position.copy(pt);
         wk.mesh.lookAt(pt.x + tn.x, pt.y, pt.z + tn.z);
         if (rigDue(wk.mesh, F, pi++)) wk.mesh.userData.rig?.update(elapsed * (wk.mps || 1.2) * 4.6 + wk.phase, wk.mps || 1.2);
@@ -1699,13 +1501,19 @@ float bandD, bandW;
     }
 
     if (this.follow) this.updateFollow(dt);
-    else this.controls.update();
-    this.updateDriveSun();
-    if (this.eastRimU && this.groups.shell[0]) {
-      const sm = this.groups.shell[0];
-      this.eastRimU.uRimCol.value.copy(sm.color);
-      this.eastRimU.uRimMR.value.set(sm.metalness, sm.roughness);
+    else {
+      this.controls.update();
+      if (this.viewFov && !this.flyAnim && this.camera.position.y < 1.2) this.camera.position.y = 1.2; // a saved close view never dips under the ground
     }
+    this.updateDriveSun();
+    if (this.viewFov) { // a saved view is never blocked by someone walking into the lens
+      for (const a of [...this.walkerAgents, ...this.cyclistAgents]) { const o = a.mesh || a.group || a.bike; if (o) o.visible = o.position.distanceToSquared(this.camera.position) > 20; }
+      this._viewHid = true;
+    } else if (this._viewHid) {
+      this._viewHid = false;
+      for (const a of [...this.walkerAgents, ...this.cyclistAgents]) { const o = a.mesh || a.group || a.bike; if (o && a !== this.follow?.agent) o.visible = true; }
+    }
+    this.look.update(dt, elapsed, this.camera, this.renderer.domElement.height);
     if (this.bandPix) {
       const hpx = this.renderer.domElement.height || 1;
       this.bandPix.value = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / hpx;

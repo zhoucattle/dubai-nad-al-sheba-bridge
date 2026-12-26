@@ -36,11 +36,14 @@ function loft(out, pts, seg, part, capStart = true, capEnd = true) {
     if (Math.abs(t.x) > 0.9) X.set(0, 0, 1);
     X.addScaledVector(t, -X.dot(t)).normalize();
     const Z = new THREE.Vector3().crossVectors(X, t).normalize();
-    if (Z.z < 0 && Math.abs(t.y) > 0.5) Z.negate(); // keep +Z the front for vertical parts
+    if (pts[0].fwd) { Z.set(0, 0, 1).addScaledVector(t, -t.z).normalize(); X.crossVectors(Z, t).normalize(); } // sleeves: no frame flip over the shoulder
+    else if (Z.z < 0 && Math.abs(t.y) > 0.5) Z.negate(); // keep +Z the front for vertical parts
     if (i === 0) inv = new THREE.Vector3().crossVectors(t, Z).dot(X) < 0; // winding so normals face out
     for (let k = 0; k < seg; k++) {
       const a = (k / seg) * Math.PI * 2;
-      const c = Math.cos(a), s = Math.sin(a);
+      let c = Math.cos(a), s = Math.sin(a);
+      const sq = pts[i].sq;
+      if (sq) { c = Math.sign(c) * Math.abs(c) ** sq; s = Math.sign(s) * Math.abs(s) ** sq; }
       const fz = pts[i].fz ?? 1; // extra front fullness (chest, calves at the back...)
       const rz = pts[i].rz * (s > 0 ? fz : (pts[i].bz ?? 1));
       up.copy(p).addScaledVector(X, c * pts[i].rx).addScaledVector(Z, s * rz);
@@ -107,7 +110,8 @@ export function buildHuman(o = {}) {
   // neck
   loft(out, [P(0, g(1.47), g(-0.006), g(0.05), g(0.052)), P(0, g(1.53), g(-0.002), g(0.046), g(0.05)), P(0, g(1.6), g(0.004), g(0.045), g(0.048))], 12, 1, false, false);
   // deltoid caps join arms to the torso
-  for (const sx of [-1, 1]) {
+  const sleeved = o.loose != null && !o.robe && o.sleeve !== "none"; // sleeves form the shoulder themselves
+  if (!sleeved) for (const sx of [-1, 1]) {
     loft(out, [P(sx * g(0.11), g(1.445), g(-0.004), g(0.03), g(0.05)), P(sx * g(0.165), g(1.44), 0, g(0.06), g(0.058)),
       P(sx * (shX + g(0.012)), g(1.405), 0, g(0.058), g(0.056)), P(sx * (shX + g(0.02)), g(1.35), 0, g(0.05), g(0.05))], 12, 2, true, true);
   }
@@ -127,10 +131,19 @@ export function buildHuman(o = {}) {
     ], 12, 3 + (sx > 0 ? 0 : 0), true, false);
     // hand: palm + fingers block, thumb
     const tip = new THREE.Vector3(sx * (shX + g(0.05)), g(0.72), g(0.03));
+    if (o.grip) { // riders: the fingers curl round the handlebar grip
+      const v0 = out.pos.length / 3, R = g(0.019), y0 = lerp(w, tip, 0.48).y, zc = lerp(w, tip, 0.48).z, ring = (t, rx, rz) => P(...lerp(w, tip, t).toArray(), g(rx), g(rz));
+      loft(out, [ring(0, 0.026, 0.019), ring(0.25, 0.038, 0.018), ring(0.48, 0.042, 0.015), ring(0.56, 0.042, 0.013), ring(0.64, 0.041, 0.0125), ring(0.72, 0.04, 0.012), ring(0.8, 0.039, 0.0115), ring(0.88, 0.037, 0.011), ring(0.96, 0.034, 0.01)], 12, 4, false, true);
+      for (let v = v0; v < out.pos.length / 3; v++) {
+        const y = out.pos[v * 3 + 1], z = out.pos[v * 3 + 2]; if (y >= y0) continue;
+        const th = Math.min((y0 - y) / (R + g(0.008)), 4.2), rr = R + g(0.012) + (z - zc);
+        out.pos[v * 3 + 1] = y0 - rr * Math.sin(th); out.pos[v * 3 + 2] = zc - R - g(0.012) + rr * Math.cos(th);
+      }
+    } else
     loft(out, [P(...w.toArray(), g(0.026), g(0.019)), P(...lerp(w, tip, 0.3).toArray(), g(0.04), g(0.017)),
       P(...lerp(w, tip, 0.62).toArray(), g(0.042), g(0.015)), P(...lerp(w, tip, 0.88).toArray(), g(0.036), g(0.013)), P(...tip.toArray(), g(0.016), g(0.009))], 10, 4, false, true);
     const tb = lerp(w, tip, 0.2).add(new THREE.Vector3(0, 0, g(0.02)));
-    const tt = tb.clone().add(new THREE.Vector3(-sx * g(0.004), g(-0.06), g(0.028)));
+    const tt = tb.clone().add(o.grip ? new THREE.Vector3(-sx * g(0.03), g(-0.05), g(-0.03)) : new THREE.Vector3(-sx * g(0.004), g(-0.06), g(0.028)));
     loft(out, [P(...tb.toArray(), g(0.012), g(0.012)), P(...tt.toArray(), g(0.009), g(0.009))], 8, 4, true, true);
   }
 
@@ -166,6 +179,35 @@ export function buildHuman(o = {}) {
     ], 26, 7, false, false);
   } else if (o.skirt) {
     loft(out, [P(0, g(1.04), 0, g(waistR + 0.012), g(0.106)), P(0, g(0.88), 0, g(0.185), g(0.13)), P(0, g(1.04 - o.skirt), g(0.005), g(0.235), g(0.17))], 22, 8, false, false);
+  }
+
+  // ---- V30 garments: separate cloth layers with ease over the body (o.loose 0 = regular fit .. 1 = relaxed)
+  const loose = o.robe ? null : o.loose;
+  if (loose != null) {
+    const e = loose, sk = o.skirt ? 0.03 : 0, hem = o.tuck ? 0.99 : 0.872 + sk;
+    const T = [
+      P(0, g(hem), g(0.002), g(hipR + 0.014 + 0.026 * e), g(0.13 + 0.024 * e), { bz: 1.12, sq: 0.74 }),
+      P(0, g(0.945 + sk * 0.6), 0, g(hipR + 0.014 + 0.02 * e), g(0.128 + 0.018 * e), { bz: 1.14, sq: 0.78 }),
+      P(0, g(1.01), g(0.002), g(hipR * 0.95 + 0.016 + 0.016 * e), g(0.12 + 0.014 * e), { bz: 1.06, sq: 0.86 }),
+      P(0, yWaist, g(0.004), g(waistR + 0.02 + 0.018 * e), g(0.112 + 0.014 * e), { fz: F ? 1.06 : 1.02 }),
+      P(0, g(1.16), g(0.006), g(chestR * 0.95 + 0.014 + 0.012 * e), g(0.115 + 0.009 * e), { fz: F ? 1.12 : 1.04 }),
+      P(0, yChest, g(0.004), g(chestR + 0.011 + 0.006 * e), g(0.122 + 0.005 * e), { fz: F ? 1.26 : 1.06 }),
+      P(0, g(1.36), 0, g(chestR * 1.03 + 0.01), g(0.113), { fz: F ? 1.09 : 1.0 }), P(0, g(1.424), g(-0.006), g(chestR * 0.96 + 0.008), g(0.096)),
+      P(0, g(1.468), g(-0.01), g(chestR * 0.6 + 0.012), g(0.077)), P(0, g(1.492), g(-0.009), g(0.069), g(0.066)), P(0, g(1.486), g(-0.009), g(0.06), g(0.058))
+    ];
+    loft(out, o.tuck ? T.slice(3) : T, 26, 9, false, false);
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Vector3(sx * (shX + g(0.012)), g(1.41), 0), el = elbow(sx), w = wrist(sx), L = (a, b, t) => new THREE.Vector3().lerpVectors(a, b, t).toArray();
+      const S0 = [P(sx * g(0.1), g(1.392), g(-0.004), g(0.04), g(0.058), { fwd: 1 }), P(sx * (shX - g(0.045)), g(1.396), g(-0.003), g(0.048), g(0.064)), P(sx * (shX - g(0.015)), g(1.385), g(-0.002), g(0.054), g(0.066)), P(sx * (shX + g(0.004)), g(1.358), g(-0.002), g(0.058), g(0.066 + 0.002 * e)), P(...L(sh, el, 0.38), g(0.059 + 0.007 * e), g(0.064 + 0.008 * e))];
+      if (o.sleeve === "long") S0.push(P(...L(sh, el, 0.8), g(0.052 + 0.008 * e), g(0.056 + 0.008 * e)), P(...L(el, w, 0.05), g(0.05 + 0.007 * e), g(0.053 + 0.007 * e)), P(...L(el, w, 0.5), g(0.045 + 0.006 * e), g(0.046 + 0.006 * e)), P(...L(el, w, 0.93), g(0.036 + 0.004 * e), g(0.033 + 0.004 * e)));
+      else if (o.sleeve !== "none") S0.push(P(...L(sh, el, 0.62 + 0.08 * e), g(0.062 + 0.012 * e), g(0.067 + 0.013 * e)));
+      if (o.sleeve !== "none") loft(out, S0, 14, 10, false, false);
+      if (o.skirt || o.legwear === "bare") continue;
+      const hx = sx * hipX, B0 = [P(hx * 0.85, g(0.98), g(-0.006), g(0.078), g(0.084), { bz: 1.1 }), P(hx * 0.97, g(0.9), g(0), g(0.086), g(0.094), { bz: 1.12 }), P(sx * g(0.09), g(0.84), g(0.003), g(0.09 + 0.006 * e), g(0.1 + 0.006 * e)), P(sx * g(0.093), g(0.76), g(0.005), g(0.088 + 0.012 * e), g(0.096 + 0.012 * e))];
+      if (o.legwear === "shorts") B0.push(P(sx * g(0.092), g(0.65), g(0.004), g(0.082 + 0.016 * e), g(0.088 + 0.016 * e)), P(sx * g(0.092), g(0.565), g(0.004), g(0.08 + 0.02 * e), g(0.086 + 0.02 * e)));
+      else B0.push(P(sx * g(0.09), g(0.6), g(0.004), g(0.075 + 0.014 * e), g(0.08 + 0.014 * e)), P(sx * g(0.088), yKnee, g(0.004), g(0.068 + 0.014 * e), g(0.073 + 0.014 * e)), P(sx * g(0.086), g(0.33), g(-0.004), g(0.062 + 0.014 * e), g(0.068 + 0.014 * e), { bz: 1.08 }), P(sx * g(0.084), g(0.18), 0, g(0.053 + 0.013 * e), g(0.058 + 0.014 * e)), P(sx * g(0.083), g(0.098), g(0.006), g(0.05 + 0.013 * e), g(0.06 + 0.014 * e)));
+      loft(out, B0, 16, 11, false, false);
+    }
   }
 
   // ---------------------------------------------------------------- skeleton
@@ -217,6 +259,9 @@ export function buildHuman(o = {}) {
     4: (p) => ["foreArm" + side(p.x), "hand" + side(p.x)],
     5: (p) => ["hips", "thigh" + side(p.x), "shin" + side(p.x), "foot" + side(p.x)],
     6: (p) => ["shin" + side(p.x), "foot" + side(p.x)],
+    9: (p) => ["hips", "spine", "chest", "neck", "thigh" + side(p.x), "upperArm" + side(p.x)],
+    10: (p) => ["chest", "upperArm" + side(p.x), "foreArm" + side(p.x)],
+    11: (p) => ["hips", "thigh" + side(p.x), "shin" + side(p.x)],
     7: () => ["hips", "spine", "chest", "thighL", "thighR"],
     8: () => ["hips", "thighL", "thighR"]
   };
@@ -242,12 +287,13 @@ export function buildHuman(o = {}) {
         const d = segDist(p, startOf[nm] || A(nm), tipOf[nm]);
         let w = 1 / Math.pow(d + g(0.012), 4);
         // torso skin follows the arm only right at the top of the shoulder, so a raised arm doesn't drag the chest
-        if (part === 0 && nm.startsWith("upperArm")) {
+        if ((part === 0 || part === 9) && nm.startsWith("upperArm")) {
           const ty = Math.max(0, Math.min(1, (p.y - g(1.35)) / g(0.08)));
           const tx = Math.max(0, Math.min(1, (Math.abs(p.x) - g(0.12)) / g(0.06)));
           w *= ty * tx * 0.5;
         }
         if (part === 0 && nm.startsWith("thigh") && p.y > g(0.95)) w *= 0.2;
+        if ((part === 9 || part === 11) && nm.startsWith("thigh")) w *= p.y > g(0.98) ? 0.1 : p.y > g(0.91) ? 0.45 : 0.8;
         return w;
       });
       if (part === 2) {
@@ -269,6 +315,9 @@ export function buildHuman(o = {}) {
     else if (part === 6) c = C.shoe;
     else if (part === 7) c = C.top;
     else if (part === 8) c = C.bottom;
+    else if (part === 9) c = y > 1.484 && C.collar != null ? C.collar : C.stripe != null && y > 1.2 && y < 1.275 ? C.stripe : C.top;
+    else if (part === 10) c = C.sleeve ?? C.top;
+    else if (part === 11) c = C.bottom;
     else if (part === 3) {
       const t = (g(1.41) - p.y) / g(0.51); // 0 shoulder -> 1 wrist
       const sl = C.sleeve ?? C.top;
@@ -292,6 +341,12 @@ export function buildHuman(o = {}) {
     let ao = 1;
     if (part === 0) ao *= 0.92 + 0.08 * Math.min(1, Math.abs(p.x) / g(0.12));
     if (part === 5) ao *= 0.9 + 0.1 * Math.min(1, y / 0.5);
+    if (part >= 9) { // soft folds: at the waist, the inside of the elbows, crotch and knees
+      const a = Math.atan2(p.z, part === 9 ? p.x : p.x - Math.sign(p.x) * g(part === 11 ? 0.09 : 0.21));
+      ao *= 0.94 + 0.06 * Math.sin(a * 5 + y * 46 + Math.sin(y * 21) * 2);
+      if (part === 11) ao *= 0.88 + 0.12 * Math.min(1, Math.abs(p.x) / g(0.1));
+      if (part === 9) ao *= 0.9 + 0.1 * Math.min(1, Math.abs(p.x) / g(0.1) + (p.z > 0 ? 0.6 : 0));
+    }
     ao *= 0.97 + Math.random() * 0.03;
     colors[i * 3] = col.r * ao; colors[i * 3 + 1] = col.g * ao; colors[i * 3 + 2] = col.b * ao;
   }
@@ -302,8 +357,15 @@ export function buildHuman(o = {}) {
   geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
   geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
   geo.setIndex(out.idx);
+  if (loose != null) { // drop the body surface that is completely covered by cloth, so it can never show through a fold
+    const src = geo.index.array, ps = geo.attributes.position, keep = [];
+    const legs = !o.skirt && o.legwear !== "bare", legY = g(o.legwear === "shorts" ? 0.66 : 0.16), armY = g(o.sleeve === "long" ? 0.96 : 1.3);
+    const hid = (i) => { const q = out.part[i], y = ps.getY(i); return q === 0 ? y > g(o.tuck ? 1.08 : 0.9) && y < g(1.43) : q === 3 ? o.sleeve !== "none" && y > armY : q === 11 ? !o.tuck && y > g(0.915) : q === 5 ? legs && y > legY && y < g(0.97) : false; };
+    for (let i = 0; i < src.length; i += 3) if (!(hid(src[i]) && hid(src[i + 1]) && hid(src[i + 2]))) keep.push(src[i], src[i + 1], src[i + 2]);
+    geo.setIndex(keep);
+  }
   geo.computeVertexNormals();
-  const mat = o.robe || o.skirt ? bodyMaterialDS() : bodyMaterial();
+  const mat = o.robe || o.skirt || loose != null ? bodyMaterialDS() : bodyMaterial();
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.add(B.hips);
   mesh.updateMatrixWorld(true);

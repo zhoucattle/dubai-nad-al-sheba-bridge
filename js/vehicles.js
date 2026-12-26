@@ -93,10 +93,17 @@ function bus() {
   };
 }
 
+// a light streak that is brightest at the car and fades to nothing (vertex colours on an additive material)
+function fadeTrail(dir) {
+  const g = new THREE.BoxGeometry(1, 1, 1, 1, 1, 6), p = g.attributes.position, c = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) { const t = Math.pow(Math.max(0, 0.5 + dir * p.getZ(i)), 1.7); c.set([1, 1, 1, t * 0.75], i * 4); }
+  g.setAttribute("color", new THREE.BufferAttribute(c, 4));
+  return g;
+}
+
 export function buildTraffic(scene, count, mats) {
   // count = { sedan, suv, van, bus }
   const kinds = { sedan: sedan(), suv: suv(), van: van(), bus: bus() };
-  const trailGeo = new THREE.BoxGeometry(1, 1, 1);
   const fleets = {};
   const paintMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.55 });
   Object.entries(kinds).forEach(([k, g]) => {
@@ -111,10 +118,10 @@ export function buildTraffic(scene, count, mats) {
       new THREE.InstancedMesh(g.tail, mats.tail, n)
     ];
     // light streaks (night): baked offsets so one matrix per vehicle drives everything
-    const tailTrail = trailGeo.clone();
-    tailTrail.scale(k === "bus" ? 2.2 : 0.74, 0.08, 7.0);
+    const tailTrail = fadeTrail(1);
+    tailTrail.scale(k === "bus" ? 1.9 : 0.5, 0.06, 8.0);
     tailTrail.translate(0, 0.75, -g.len - 4.0);
-    const headTrail = trailGeo.clone();
+    const headTrail = fadeTrail(-1);
     headTrail.scale(k === "bus" ? 2.0 : 0.38, 0.05, 4.2);
     headTrail.translate(0, 0.55, g.len + 2.6);
     parts.push(new THREE.InstancedMesh(tailTrail, mats.tailTrail, n), new THREE.InstancedMesh(headTrail, mats.headTrail, n));

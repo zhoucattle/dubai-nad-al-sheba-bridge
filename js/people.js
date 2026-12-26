@@ -7,14 +7,14 @@
 // Static parts sharing a material are baked into one geometry to keep draw calls low.
 import * as THREE from "three";
 import { mergeGeometries as _merge } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildHuman, solveArmIK } from "./humans.js?v=88";
+import { buildHuman, solveArmIK } from "./humans.js?v=89";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const SKIN = [0x8d5a3b, 0xa86f4c, 0xc28e6a, 0xd8a986, 0xe9c4a3, 0x6e4430, 0xb98060];
 const HAIR = [0x1a1410, 0x2b1d14, 0x3b2a1e, 0x0d0d0d, 0x5a4330, 0x8c7a66];
-const TOPS = [0xf3f1ec, 0x26303d, 0x6b7f99, 0xc9b79c, 0x8e3b2e, 0x3f5a4b, 0xe7e2d6, 0x1c1c1f, 0x9aa3ad, 0xd6c7a8, 0x3c6e91, 0xb5654a];
+const TOPS = [0xf3f1ec, 0x26303d, 0x6b7f99, 0xc9b79c, 0x8e3b2e, 0x3f5a4b, 0xe7e2d6, 0x1c1c1f, 0x9aa3ad, 0x6f7f6a, 0x3c6e91, 0x7a4a3c];
 const BOTTOMS = [0x2b3442, 0x1d1f24, 0xbfb39b, 0x4a4f57, 0x6b5a45, 0xe8e3d8, 0x5d6b7a];
 const JERSEY = [0x101418, 0xf2f2f2, 0x1f5fbf, 0xd7402a, 0x14937a, 0xe9a92c, 0x6a2b8f, 0x0f2a4a];
 const ACCENT = [0xf2f2f2, 0xe9a92c, 0x28d7ff, 0xd7402a, 0x101418, 0x7fd86a];
@@ -122,36 +122,61 @@ function shemaghMat() {
   return SHEMAGH;
 }
 
+// V30: one sculpted head surface (brow, eye sockets, nose, lips, chin, jaw, nape). Hair and beard are the same surface
+// pushed out a little inside their own outline, so they follow the skull with a clean hairline.
+const _ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function sculpt(kind, F) {
+  const g = new THREE.SphereGeometry(1, 40, 30), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ax = Math.abs(x), front = Math.max(0, z);
+    const jaw = _ss(-0.12, -0.95, y);
+    let X = x * 0.0785 * (1 - (F ? 0.34 : 0.24) * jaw), Y = y * 0.119, Z = z * (z > 0 ? 0.094 : 0.104);
+    if (z < 0) Z *= 1 - 0.42 * _ss(-0.15, -0.95, y);
+    const ga = (u, v, su, sv) => Math.exp(-((ax - u) ** 2) / su - ((y - v) ** 2) / sv) * front;
+    Z += 0.0055 * ga(0.28, 0.27, 0.08, 0.008) - 0.0085 * ga(0.4, 0.12, 0.022, 0.012) + 0.004 * ga(0.5, -0.12, 0.05, 0.03);
+    const ny = y < -0.18 ? Math.exp(-((y + 0.18) ** 2) / 0.004) : Math.exp(-((y + 0.18) ** 2) / 0.07);
+    Z += (0.0225 * Math.exp(-(ax * ax) / 0.0075) + 0.005 * Math.exp(-((ax - 0.13) ** 2) / 0.004) * Math.exp(-((y + 0.19) ** 2) / 0.006)) * ny * front;
+    Z += 0.0052 * (Math.exp(-((y + 0.42) ** 2) / 0.0016) + Math.exp(-((y + 0.52) ** 2) / 0.0022)) * Math.exp(-(ax * ax) / 0.045) * front;
+    Z += 0.011 * Math.exp(-((y + 0.82) ** 2) / 0.02) * Math.exp(-(ax * ax) / 0.06) * front;
+    let k = 1;
+    if (kind === "hair" || kind === "crop") {
+      const h = z > 0 ? 0.06 + 0.52 * _ss(0.02, 0.62, z) : 0.06 - (kind === "crop" ? 0.42 : 0.7) * _ss(0, -0.6, z);
+      const inside = _ss(h - 0.05, h + 0.09, y);
+      k = 0.94 + inside * (kind === "crop" ? 0.105 : 0.15) + inside * 0.014 * Math.sin(x * 23 + Math.sin(z * 9) * 2) * Math.sin(z * 14 + y * 6);
+    } else if (kind === "beard") {
+      const inside = _ss(-0.22, -0.36, y) * _ss(-0.12, 0.1, z) * (1 - Math.exp(-(ax * ax) / 0.03 - ((y + 0.47) ** 2) / 0.004));
+      k = 0.955 + inside * 0.085;
+    }
+    p.setXYZ(i, X * k, 0.112 + Y * k, Z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const HEADS = {};
+const headGeo = (k, F = false) => (HEADS[k + F] ||= sculpt(k, F)).clone();
+
 function headGroup(skinM, hairM, style, opts = {}) {
   const head = new THREE.Group();
-  const skin = [
-    bake(new THREE.SphereGeometry(0.105, 20, 14), [0, 0.11, 0], [0, 0, 0], [0.86, 1.08, 0.98]),
-    bake(new THREE.SphereGeometry(0.07, 14, 10), [0, 0.045, 0.028], [0, 0, 0], [0.95, 0.75, 0.9]),
-    bake(new THREE.ConeGeometry(0.015, 0.04, 8), [0, 0.098, 0.102], [Math.PI / 2 + 0.25, 0, 0]),
-    bake(new THREE.SphereGeometry(0.02, 8, 6), [0.093, 0.105, -0.005], [0, 0, 0], [0.45, 1.25, 0.9]),
-    bake(new THREE.SphereGeometry(0.02, 8, 6), [-0.093, 0.105, -0.005], [0, 0, 0], [0.45, 1.25, 0.9]),
-    bake(new THREE.SphereGeometry(0.03, 8, 6), [0, 0.02, 0.07], [0, 0, 0], [1.1, 0.55, 0.6]) // chin
-  ];
+  const fem = !!opts.female, ear = (sx) => bake(new THREE.TorusGeometry(0.017, 0.0075, 6, 14), [sx * 0.079, 0.112, -0.008], [0, sx * 1.25, 0], [0.8, 1.35, 0.8]);
+  const skin = [headGeo("skin", fem), ear(1), ear(-1), bake(new THREE.SphereGeometry(0.014, 8, 6), [0.077, 0.108, -0.006], [0, 0, 0], [0.4, 1.3, 1]), bake(new THREE.SphereGeometry(0.014, 8, 6), [-0.077, 0.108, -0.006], [0, 0, 0], [0.4, 1.3, 1])];
   head.add(new THREE.Mesh(mergeGeometries(skin), skinM));
-  // eyes + brows (one dark mesh); lips
-  const dark = [
-    bake(new THREE.SphereGeometry(0.011, 8, 6), [0.034, 0.125, 0.088], [0, 0, 0], [1.2, 0.8, 0.6]),
-    bake(new THREE.SphereGeometry(0.011, 8, 6), [-0.034, 0.125, 0.088], [0, 0, 0], [1.2, 0.8, 0.6])
-  ];
-  if (!opts.noBrows) {
-    dark.push(bake(new THREE.BoxGeometry(0.03, 0.006, 0.008), [0.035, 0.145, 0.09], [0, 0, -0.12]));
-    dark.push(bake(new THREE.BoxGeometry(0.03, 0.006, 0.008), [-0.035, 0.145, 0.09], [0, 0, 0.12]));
+  const eyeZ = 0.0745, white = [], dark = [];
+  for (const sx of [-1, 1]) {
+    white.push(bake(new THREE.SphereGeometry(0.0105, 12, 8), [sx * 0.0305, 0.126, eyeZ], [0, sx * 0.2, 0], [1.25, 0.62, 0.7]));
+    dark.push(bake(new THREE.SphereGeometry(0.0052, 10, 8), [sx * 0.0305, 0.126, eyeZ + 0.0052], [0, 0, 0], [1, 1.05, 0.7]));
+    dark.push(bake(new THREE.TorusGeometry(0.0128, 0.0014, 4, 12, Math.PI), [sx * 0.0305, 0.1262, eyeZ + 0.0025], [0, sx * 0.25, 0], [1.05, 0.62, 1])); // lash line
+    if (!opts.noBrows) dark.push(bake(new THREE.CapsuleGeometry(0.0026, 0.021, 3, 6), [sx * 0.032, 0.1435, 0.0835], [0.1, sx * -0.35, Math.PI / 2 - sx * 0.13], [1, 1, 0.8]));
   }
-  head.add(new THREE.Mesh(mergeGeometries(dark), M(0x1a1612, 0.4)));
-  head.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.016, 8, 4), [0, 0.06, 0.092], [0, 0, 0], [1.4, 0.35, 0.5]), M(0x8a4f45, 0.6)));
-  if (opts.beard) {
-    head.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.068, 14, 10, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), [0, 0.07, 0.03], [0, 0, 0], [0.98, 0.95, 0.95]), hairM));
-  }
+  head.add(new THREE.Mesh(mergeGeometries(white), M(0xe9e6e0, 0.35)));
+  head.add(new THREE.Mesh(mergeGeometries(dark), M(0x1d1511, 0.45)));
+  const lip = new THREE.Color(skinM.color).lerp(new THREE.Color(0x9a3f3a), fem ? 0.5 : 0.28).multiplyScalar(0.86).getHex();
+  head.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.0165, 14, 6), [0, 0.0565, 0.0815], [0.1, 0, 0], [1.25, 0.36, 0.42]), M(lip, 0.5)));
+  if (opts.beard) head.add(new THREE.Mesh(headGeo("beard"), hairM));
   if (opts.sunglasses) {
     const sg = [
-      bake(new THREE.BoxGeometry(0.042, 0.022, 0.006), [0.033, 0.122, 0.098]),
-      bake(new THREE.BoxGeometry(0.042, 0.022, 0.006), [-0.033, 0.122, 0.098]),
-      bake(new THREE.BoxGeometry(0.03, 0.005, 0.005), [0, 0.128, 0.1]),
+      bake(new THREE.BoxGeometry(0.042, 0.022, 0.006), [0.032, 0.125, 0.092]),
+      bake(new THREE.BoxGeometry(0.042, 0.022, 0.006), [-0.032, 0.125, 0.092]),
+      bake(new THREE.BoxGeometry(0.03, 0.005, 0.005), [0, 0.13, 0.094]),
       bake(new THREE.BoxGeometry(0.004, 0.006, 0.1), [0.08, 0.125, 0.05]),
       bake(new THREE.BoxGeometry(0.004, 0.006, 0.1), [-0.08, 0.125, 0.05])
     ];
@@ -188,8 +213,8 @@ function headGroup(skinM, hairM, style, opts = {}) {
     head.add(new THREE.Mesh(mergeGeometries(sc), black));
     if (opts.niqab) head.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.082, 14, 10, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58), [0, 0.105, 0.03], [0, 0, 0], [1.05, 1.0, 1.2]), M(0x101010, 0.85)));
   } else if (style === "long" || style === "bun" || style === "short") {
-    const parts = [bake(new THREE.SphereGeometry(0.112, 16, 12, 0, Math.PI * 2, 0, Math.PI * (style === "short" ? 0.47 : 0.6)), [0, 0.122, -0.004], [style === "short" ? -0.22 : -0.08, 0, 0])];
-    if (style === "long") parts.push(bake(new THREE.CapsuleGeometry(0.075, 0.16, 4, 12), [0, 0.06, -0.07], [0.12, 0, 0], [1.05, 1, 0.55]));
+    const parts = [headGeo(style === "short" ? "crop" : "hair", fem)];
+    if (style === "long") parts.push(bake(new THREE.CapsuleGeometry(0.075, 0.16, 4, 12), [0, 0.045, -0.078], [0.1, 0, 0], [1.0, 1, 0.5]));
     if (style === "bun") parts.push(bake(new THREE.SphereGeometry(0.045, 12, 8), [0, 0.2, -0.07]));
     head.add(new THREE.Mesh(mergeGeometries(parts), hairM));
   }
@@ -229,7 +254,7 @@ export function makePedestrian(opts = {}) {
   const hairM = M(pick(HAIR), 0.55);
   const arab = opts.arab ?? 0.3; // share of people in traditional Emirati / Gulf dress
   const r = Math.random();
-  const kind = r < arab * 0.55 ? "kandura" : r < arab ? "abaya" : r < arab + (1 - arab) * 0.5 ? "casual" : r < arab + (1 - arab) * 0.78 ? "business" : "sport";
+  const kind = opts.kind ? opts.kind : r < arab * 0.55 ? "kandura" : r < arab ? "abaya" : r < arab + (1 - arab) * 0.5 ? "casual" : r < arab + (1 - arab) * 0.78 ? "business" : "sport";
   const female = kind === "abaya" || (kind !== "kandura" && Math.random() < 0.45);
   const robed = kind === "kandura" || kind === "abaya";
   const topCol = kind === "kandura" ? (Math.random() < 0.8 ? 0xf4f3ef : pick([0xd9cfbd, 0xb9b2a6, 0xc8d3dc, 0x8b8f93])) : kind === "abaya" ? 0x121212 : kind === "business" ? pick([0xf3f1ec, 0xd9e1ea, 0x2a3240, 0x8b98a8]) : pick(TOPS);
@@ -241,9 +266,9 @@ export function makePedestrian(opts = {}) {
 
   // V26: one continuous skinned body
   const hb = buildHuman({
-    s, female, build: Math.random(), robe: robed ? kind : null, skirt, sleeve, legwear,
+    s, female, build: Math.random(), robe: robed ? kind : null, skirt, sleeve, legwear, loose: robed ? null : kind === "business" ? 0.55 : rnd(0.75, 1.0), tuck: kind === "business",
     neckline: kind !== "business",
-    colors: { skin: skinC, top: topCol, bottom: botCol, shoe: shoeCol, belt: !robed && !skirt ? 0x2a1d14 : null, sock: kind === "sport" ? 0xf2f2f2 : botCol, sockTop: kind === "sport" ? 0.2 : 0, legs: skinC }
+    colors: { skin: skinC, top: topCol, bottom: botCol, shoe: shoeCol, belt: kind === "business" ? 0x2a1d14 : null, collar: robed ? null : new THREE.Color(topCol).multiplyScalar(0.86).getHex(), sock: kind === "sport" ? 0xf2f2f2 : botCol, sockTop: kind === "sport" ? 0.2 : 0, legs: skinC }
   });
   const B = hb.bones;
   const root = new THREE.Group();
@@ -259,15 +284,8 @@ export function makePedestrian(opts = {}) {
     for (let i = 0; i < 4; i++) btn.push(bake(new THREE.SphereGeometry(0.006 * s, 6, 4), [0, (0.1 + i * 0.085) * s, 0.122 * s]));
     onChest(new THREE.Mesh(mergeGeometries(btn), M(0xdedad2, 0.4)));
   }
-  if (kind === "business" && Math.random() < 0.5) {
-    onChest(new THREE.Mesh(bake(new THREE.BoxGeometry(0.034 * s, 0.34 * s, 0.006 * s), [0, 0.27 * s, 0.124 * s], [0.08, 0, 0]), M(pick([0x7a1f24, 0x1f3a6b, 0x2b2b2b]), 0.5)));
-  }
   if (kind === "kandura") {
     onChest(new THREE.Mesh(capsuleSeg(0.2 * s, 0.008 * s).translate(0, 0.46 * s, 0.118 * s), M(topCol, 0.8))); // tarboosh tassel
-  }
-  if (kind === "abaya" && Math.random() < 0.6) {
-    const tc = pick([0xc9a24a, 0xb8bcc2, 0x8a6a3e]);
-    onChest(new THREE.Mesh(bake(new THREE.BoxGeometry(0.03 * s, 0.42 * s, 0.006 * s), [0, 0.2 * s, 0.126 * s]), M(tc, 0.4, 0.6)));
   }
   if (kind === "kandura" && Math.random() < 0.3) {
     // bisht: the open ceremonial cloak with gold trim along the opening
@@ -283,7 +301,7 @@ export function makePedestrian(opts = {}) {
   const style = kind === "kandura" ? (hr < 0.62 ? "ghutra" : hr < 0.85 ? "shemagh" : "kumma") : kind === "abaya" ? "shayla" : female ? pick(["long", "bun", "long"]) : "short";
   const head = headGroup(skinM, hairM, style, {
     beard: kind === "kandura" && Math.random() < 0.7,
-    sunglasses: kind !== "abaya" && Math.random() < 0.28,
+    female, sunglasses: kind !== "abaya" && Math.random() < 0.28,
     niqab: kind === "abaya" && Math.random() < 0.3,
     shaylaCol: kind === "abaya" && Math.random() < 0.2 ? pick([0x1f2a44, 0x4a1e26, 0x3a3a3a]) : 0x131313
   });
@@ -291,7 +309,7 @@ export function makePedestrian(opts = {}) {
   head.position.y = -0.015 * s;
   B.head.add(head);
 
-  const phone = !robed && Math.random() < 0.22;
+  const phone = !robed && !female && Math.random() < 0.22;
   if (phone) {
     const ph = new THREE.Mesh(bake(new THREE.BoxGeometry(0.07 * s, 0.14 * s, 0.009 * s), [0, -0.09 * s, 0.035 * s], [0.3, 0, 0]), M(0x0d0f12, 0.2, 0.5));
     B.handL.add(ph);
@@ -300,12 +318,12 @@ export function makePedestrian(opts = {}) {
     const w = new THREE.Mesh(bake(new THREE.TorusGeometry(0.03 * s, 0.007 * s, 6, 16), [0, 0.02 * s, 0], [Math.PI / 2, 0, 0], [1, 1, 0.75]), M(pick([0x1a1a1a, 0xc9a86a, 0xb8bcc2]), 0.3, 0.7));
     B.handR.add(w);
   }
-  if (Math.random() < 0.3) {
+  if (!opts.noBag && Math.random() < 0.3) {
     const bagCol = pick([0x2b2b2b, 0x6b4a2e, 0x3d4a5c, 0xb89b72]);
     if (female && Math.random() < 0.6) {
-      const bg = [bake(new THREE.BoxGeometry(0.24 * s, 0.18 * s, 0.08 * s), [0.22 * s, -0.02 * s, 0], [0, 0, 0.05]),
-                  bake(new THREE.TorusGeometry(0.27 * s, 0.006 * s, 4, 24, Math.PI * 0.75), [0.04 * s, 0.28 * s, 0], [0, Math.PI / 2, -0.35])];
-      onChest(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.55)));
+      const bg = [bake(new THREE.BoxGeometry(0.1 * s, 0.19 * s, 0.25 * s), [0, -0.27 * s, 0.01 * s]),
+                  bake(new THREE.TorusGeometry(0.06 * s, 0.006 * s, 5, 16, Math.PI), [0, -0.175 * s, 0.01 * s], [0, Math.PI / 2, 0], [1, 1.5, 1])];
+      B.handL.add(new THREE.Mesh(mergeGeometries(bg), M(bagCol, 0.55)));
     } else {
       const bg = [bake(new THREE.BoxGeometry(0.28 * s, 0.37 * s, 0.13 * s), [0, 0.3 * s, -0.19 * s]),
                   bake(new THREE.BoxGeometry(0.2 * s, 0.14 * s, 0.04 * s), [0, 0.2 * s, -0.27 * s])];
@@ -533,28 +551,27 @@ function makeHelmet(road, col) {
     hp.setXYZ(i, x * 0.93, y, z);
   }
   shell.computeVertexNormals();
+  g.scale.setScalar(1.09); g.position.set(0, 0.027, -0.02); g.rotation.x = -0.16; // brow clear of the eyes
   g.add(new THREE.Mesh(bake(shell, [0, 0.112, -0.012]), M(col, 0.32, 0.05)));
   // dark inner liner visible at the rim + the rear cradle
   const rim = new THREE.TorusGeometry(0.122, 0.009, 6, 32);
   const rp = rim.attributes.position;
   for (let i = 0; i < rp.count; i++) { const z = rp.getY(i); rp.setY(i, 0); rp.setZ(i, z < 0 ? z * (road ? 1.36 : 1.18) : z * 1.08); }
-  rim.rotateX(-Math.PI / 2);
   const dark = [bake(rim, [0, 0.112, -0.012], [0.08, 0, 0], [0.93, 1, 1]),
-    bake(new THREE.TorusGeometry(0.085, 0.006, 4, 16, Math.PI), [0, 0.065, -0.11], [0.2, 0, Math.PI], [1, 0.6, 1])];
+    bake(new THREE.TorusGeometry(0.075, 0.006, 4, 16, Math.PI), [0, 0.085, -0.1], [0.2, 0, Math.PI], [1, 0.6, 1])];
   for (let k = 0; k < 5; k++) {
     const x = (k - 2) * 0.042;
     dark.push(bake(new THREE.CapsuleGeometry(0.008, road ? 0.1 : 0.07, 3, 6), [x * 0.93, 0.205 - Math.abs(x) * 0.5, -0.02], [Math.PI / 2 - 0.15, 0, 0]));
   }
   for (const sx of [-1, 1]) {
-    dark.push(tube([sx * 0.105, 0.1, 0.035], [sx * 0.07, 0.0, 0.035], 0.004, 0.004, 4));
-    dark.push(tube([sx * 0.108, 0.095, -0.06], [sx * 0.07, 0.0, 0.035], 0.004, 0.004, 4));
+    dark.push(tube([sx * 0.08, 0.09, 0.03], [sx * 0.042, 0.0, 0.045], 0.003, 0.003, 4));
+    dark.push(tube([sx * 0.08, 0.085, -0.05], [sx * 0.042, 0.0, 0.045], 0.003, 0.003, 4));
   }
-  dark.push(bake(new THREE.BoxGeometry(0.03, 0.016, 0.012), [0, -0.035, 0.065]));
   g.add(new THREE.Mesh(mergeGeometries(dark), M(0x141518, 0.6)));
   if (road) {
     // wrap sport glasses
     const lens = new THREE.CylinderGeometry(0.104, 0.104, 0.036, 24, 1, true, -Math.PI * 0.4, Math.PI * 0.8);
-    g.add(new THREE.Mesh(bake(lens, [0, 0.05, 0.003], [0, 0, 0], [0.9, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x5a2a0a, 0x2a4a2a]), 0.05, 0.9)));
+    g.add(new THREE.Mesh(bake(lens, [0, 0.086, 0.02], [0, 0, 0], [0.9, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x5a2a0a, 0x2a4a2a]), 0.05, 0.9)));
   } else {
     // short visor on commuter helmets
     g.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.12, 0.12, 0.006, 20, 1, false, -0.9, 1.8), [0, 0.12, 0.012], [0.25, 0, 0], [0.93, 1, 1.1]), M(col, 0.4)));
@@ -562,7 +579,10 @@ function makeHelmet(road, col) {
   return g;
 }
 
-export function makeCyclist(lampColor = 0xffffff, style = "road") {
+// V30: riders wear everyday clothes: a regular-fit T-shirt or light shirt with shorts or chinos, trainers and a helmet
+const RIDE_TOPS = [0xe9e6de, 0x2c3a4f, 0x7d8b97, 0xb9c4c0, 0x4f6a5c, 0xa9553f, 0x9fb2c4, 0x3b6a8c, 0x23262b, 0xf3f2ee];
+const RIDE_BOTTOMS = [0x2b3442, 0x8c7d66, 0xb7aa90, 0x3c4148, 0x5b6652, 0x24272d];
+export function makeCyclist(lampColor = 0xffffff, style = Math.random() < 0.3 ? "road" : "city") {
   const road = style !== "city";
   const G = bikeGeos(road ? "road" : "city");
   const frameM = M(road ? pick([0x15181d, 0xe9ecef, 0xb3262a, 0x1f4fa8, 0x2b2f36, 0x0f6b5c]) : pick([0xe9e2d0, 0x2f4a3d, 0x6c8fb0, 0xb0473a, 0x1d1f24, 0xd8c08a]), 0.35, road ? 0.6 : 0.3);
@@ -613,48 +633,48 @@ export function makeCyclist(lampColor = 0xffffff, style = "road") {
   const hipP = new THREE.Vector3(0, road ? 0.98 : 1.0, road ? -0.27 : -0.25);
   const female = Math.random() < 0.35;
   const skinC = pick(SKIN);
-  const jerseyC = road ? jerseyCol : pick(TOPS);
+  const topC = pick(RIDE_TOPS), long = Math.random() < 0.3;
   const hb = buildHuman({
-    s: 1, female, build: Math.random(), sleeve: road ? "short" : Math.random() < 0.5 ? "short" : "long",
-    legwear: road ? "shorts" : Math.random() < 0.4 ? "shorts" : "long", neckline: !road,
-    colors: { skin: skinC, top: jerseyC, bottom: road ? 0x111317 : pick(BOTTOMS), shoe: road ? pick([0xf0f0f0, 0x111111, 0xe9a92c]) : pick([0xe9e5dc, 0x1a1a1a, 0x3a7bd5, 0x4b3524]),
-      belt: null, sock: road ? pick([0xf2f2f2, 0x111111, accent]) : 0xf2f2f2, sockTop: road ? 0.21 : 0.16,
-      sleeve: road && Math.random() < 0.6 ? accent : undefined, cuff: road ? 0xf2f2f2 : undefined, side: road ? accent : undefined }
+    s: 1, female, build: 0.25 + Math.random() * 0.5, sleeve: Math.random() < 0.8 ? "short" : "long", legwear: long ? "long" : "shorts", loose: 0.38, grip: true,
+    colors: { skin: skinC, top: topC, bottom: pick(RIDE_BOTTOMS), shoe: pick([0xf0eee8, 0x1d1f23, 0x9aa3ab, 0x5a4a3a]), belt: null, sock: pick([0xf2f2f2, 0x2a2c30]), sockTop: 0.17,
+      collar: new THREE.Color(topC).multiplyScalar(0.84).getHex(), stripe: Math.random() < 0.2 ? 0xf1eee6 : null }
   });
   const B = hb.bones;
   root.add(hb.mesh);
   B.hips.position.copy(hipP);
   // spread the forward lean over the spine (road: back ~45° to the ground, city: upright-ish)
-  const pelvis = road ? 0.45 : 0.16;
+  const pelvis = road ? 0.36 : 0.16;
   B.hips.rotation.x = pelvis;
-  B.spine.rotation.x = road ? 0.36 : 0.1;
-  B.chest.rotation.x = road ? 0.16 : 0.06;
-  B.neck.rotation.x = road ? -0.48 : -0.14;
-  B.head.rotation.x = road ? -0.42 : -0.14;
+  B.spine.rotation.x = road ? 0.3 : 0.1;
+  B.chest.rotation.x = road ? 0.14 : 0.06;
+  B.neck.rotation.x = road ? -0.4 : -0.14;
+  B.head.rotation.x = road ? -0.34 : -0.14;
   if (!road && Math.random() < 0.4) {
     B.chest.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.27, 0.34, 0.12), [0, 0.02, -0.18]), M(pick([0x2b2b2b, 0x3d4a5c, 0x6b4a2e]), 0.7)));
   }
   const riderSkinM = M(skinC, 0.62);
-  const helmeted = road || Math.random() < 0.55;
-  const head = headGroup(riderSkinM, M(pick(HAIR)), helmeted ? "helmet" : female ? pick(["long", "bun"]) : "short", { sunglasses: !road && Math.random() < 0.3 });
+  const helmeted = road || Math.random() < 0.8;
+  const head = headGroup(riderSkinM, M(pick(HAIR)), helmeted ? "helmet" : female ? pick(["long", "bun"]) : "short", { female, sunglasses: !road && Math.random() < 0.3 });
   head.position.y = -0.015;
   if (helmeted) head.add(makeHelmet(road, road ? pick([0xf2f2f2, 0x111111, jerseyCol, accent]) : pick([0xf2f2f2, 0x111111, 0xd7402a, 0x1f5fbf, 0xe9a92c, 0x6d8f86])));
   B.head.add(head);
-  if (road) {
-    // fingerless gloves
-    for (const h of [B.handL, B.handR]) h.add(new THREE.Mesh(bake(new THREE.SphereGeometry(0.036, 10, 8), [0, -0.06, 0.004], [0, 0, 0], [1.08, 1.25, 0.6]), gloveM));
-  }
   root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
 
   // arms: two-bone IK onto the brake hoods / grips, elbows slightly out and down
   root.updateMatrixWorld(true);
   const armIK = [];
   for (const [S, sx] of [["L", 1], ["R", -1]]) {
-    const t = road ? new THREE.Vector3(sx * 0.2, 0.95, 0.555) : new THREE.Vector3(sx * 0.255, 1.0, 0.33);
+    const t = road ? new THREE.Vector3(sx * 0.21, 0.945, 0.55) : new THREE.Vector3(sx * 0.255, 0.993, 0.327);
     const p = road ? new THREE.Vector3(sx * 0.55, 0.6, 0.1) : new THREE.Vector3(sx * 0.6, 0.6, 0.0);
-    solveArmIK(B, S, root.localToWorld(t.clone()), root.localToWorld(p.clone()), 0.06);
-    const r = new THREE.Euler(road ? 0.9 : 1.2, 0, sx * -0.2);
-    B["hand" + S].rotation.copy(r);
+    // turn the hand palm-down over the grip, then shift the reach until the closed fingers sit exactly on it
+    const grip = t.clone(), hb_ = B["hand" + S], qW = new THREE.Quaternion().setFromEuler(new THREE.Euler(road ? -1.0 : -1.15, road ? 0 : sx * 0.25, 0)), gc = new THREE.Vector3();
+    for (let k = 0; k < 5; k++) {
+      solveArmIK(B, S, root.localToWorld(t.clone()), root.localToWorld(p.clone()), 0.06);
+      root.updateMatrixWorld(true);
+      hb_.quaternion.copy(hb_.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(qW)); hb_.updateMatrixWorld(true);
+      gc.set(0, -0.066, -0.012); hb_.localToWorld(gc); root.worldToLocal(gc); t.add(grip).sub(gc);
+    }
+    const r = hb_.rotation.clone();
     armIK.push({ S, t, p, r });
   }
   const legs = [{ hip: B.thighL, kn: B.shinL, an: B.footL }, { hip: B.thighR, kn: B.shinR, an: B.footR }];
