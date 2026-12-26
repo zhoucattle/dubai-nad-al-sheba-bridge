@@ -41,11 +41,12 @@ export class Look30 {
     this.cur = {}; this.goal = {};
     KEYS.forEach((k) => { U["u_" + k] = { value: new THREE.Color(s[k]) }; this.goal[k] = new THREE.Color(s[k]); });
     this.uStars = { value: 0 }; this.starGoal = 0;
-    this.ready = fetch("./assets/models/light_lines.json?v=91").then((r) => r.json()).then((d) => this.buildLineTable(d)).catch((e) => console.warn("light lines", e));
+    this.ready = fetch("./assets/models/light_lines.json?v=92").then((r) => r.json()).then((d) => this.buildLineTable(d)).catch((e) => console.warn("light lines", e));
   }
 
   // station table: row 0 guide point, row 1 tangent, rows 2.. two lines each (offset, height, offset, height)
   buildLineTable(d) {
+    this.guide = d.G.filter((_, i) => i % 4 === 0);
     const n = d.G.length, rows = 2 + LINES.length / 2, a = new Float32Array(n * rows * 4);
     for (let i = 0; i < n; i++) {
       a.set([...d.G[i], 0], i * 4);
@@ -302,8 +303,8 @@ totalEmissiveRadiance += diffuseColor.rgb * schemeCol(vW30, 0.0) * cav30 * uGlow
   applyMood(id) {
     const night = id === "night", dusk = id === "sunset";
     this.night = night ? 1 : dusk ? 0.4 : 0;
-    this.U.uGlow.value = night ? 1.5 : dusk ? 0.12 : 0;
-    const I = { inner: night ? 1.45 : dusk ? 1.0 : 0, outer: night ? 2.1 : dusk ? 0.95 : 0, step: night ? 1.3 : dusk ? 0.7 : 0 };
+    this.U.uGlow.value = night ? 1.7 : dusk ? 0.12 : 0;
+    const I = { inner: night ? 1.6 : dusk ? 1.0 : 0, outer: night ? 2.5 : dusk ? 0.95 : 0, step: night ? 1.3 : dusk ? 0.7 : 0 };
     for (const r of ["inner", "outer", "step"]) if (this.mats["led_" + r]) this.mats["led_" + r].userData.inten.value = I[r] || 0;
     // by day the unlit lines are pale diffusers, not black strips
     for (const r of ["inner", "outer", "step"]) if (this.mats["led_" + r]) this.mats["led_" + r].color.set(night || dusk ? 0x000000 : 0xe9e6de);
@@ -377,6 +378,13 @@ void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q); float a =
       this.cells.push(cell);
     }
     this.applyMood(this.app.currentMoodId);
+  }
+
+  // how close the camera is to the bridge: 0 on the deck, 1 from about 100 m
+  farness(p) {
+    let m = 1e9;
+    for (const g of this.guide || []) { const x = g[0] - p.x, y = g[2] - p.y, z = -g[1] - p.z, d = x * x + y * y + z * z; if (d < m) m = d; }
+    return THREE.MathUtils.smoothstep(Math.sqrt(m), 12, 100);
   }
 
   update(dt, t, camera, heightPx) {

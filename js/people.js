@@ -7,7 +7,8 @@
 // Static parts sharing a material are baked into one geometry to keep draw calls low.
 import * as THREE from "three";
 import { mergeGeometries as _merge } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildHuman, solveArmIK } from "./humans.js?v=91";
+import { buildHuman, solveArmIK } from "./humans.js?v=92";
+import { makeRider, LOOKS } from "./riders.js?v=92";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -16,8 +17,6 @@ const SKIN = [0x8d5a3b, 0xa86f4c, 0xc28e6a, 0xd8a986, 0xe9c4a3, 0x6e4430, 0xb980
 const HAIR = [0x1a1410, 0x2b1d14, 0x3b2a1e, 0x0d0d0d, 0x5a4330, 0x8c7a66];
 const TOPS = [0xf3f1ec, 0x26303d, 0x6b7f99, 0xc9b79c, 0x8e3b2e, 0x3f5a4b, 0xe7e2d6, 0x1c1c1f, 0x9aa3ad, 0x6f7f6a, 0x3c6e91, 0x7a4a3c];
 const BOTTOMS = [0x2b3442, 0x1d1f24, 0xbfb39b, 0x4a4f57, 0x6b5a45, 0xe8e3d8, 0x5d6b7a];
-const JERSEY = [0x101418, 0xf2f2f2, 0x1f5fbf, 0xd7402a, 0x14937a, 0xe9a92c, 0x6a2b8f, 0x0f2a4a];
-const ACCENT = [0xf2f2f2, 0xe9a92c, 0x28d7ff, 0xd7402a, 0x101418, 0x7fd86a];
 
 const matCache = new Map();
 function M(color, rough = 0.78, metal = 0.0) {
@@ -427,18 +426,19 @@ export function makePedestrian(opts = {}) {
 // ---------------------------------------------------------------------------
 const GEOS = {};
 function wheelGeo(R) {
+  const paint = (g, c) => { const n = g.attributes.position.count, k = new THREE.Color(c), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i * 3); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g; };
   const parts = [
-    new THREE.TorusGeometry(R - 0.014, 0.0145, 8, 48),             // tyre
-    new THREE.TorusGeometry(R - 0.036, 0.008, 4, 48)                 // rim
+    paint(new THREE.TorusGeometry(R - 0.014, 0.0145, 10, 72), 0x0d0d0e),
+    paint(new THREE.TorusGeometry(R - 0.03, 0.0105, 6, 72), 0x6b5a45), // tan side wall
+    paint(bake(new THREE.TorusGeometry(R - 0.042, 0.011, 6, 72), [0, 0, 0], [0, 0, 0], [1, 1, 0.75]), 0x2a2c30)
   ];
-  const hub = new THREE.CylinderGeometry(0.022, 0.022, 0.1, 10);
-  hub.rotateX(Math.PI / 2);
-  parts.push(hub);
-  for (let k = 0; k < 24; k++) {
-    const a = (k / 24) * Math.PI * 2;
-    const side = k % 2 ? 0.035 : -0.035;
-    const tip = [Math.sin(a) * (R - 0.04), Math.cos(a) * (R - 0.04), 0];
-    parts.push(tube([Math.sin(a + 0.25) * 0.02, Math.cos(a + 0.25) * 0.02, side], tip, 0.0018, 0.0018, 3));
+  const cyl = (r, w, z, c, n = 14) => { const g = new THREE.CylinderGeometry(r, r, w, n); g.rotateX(Math.PI / 2); g.translate(0, 0, z); return paint(g, c); };
+  parts.push(cyl(0.014, 0.1, 0, 0x8d9297), cyl(0.026, 0.006, 0.032, 0x9aa1a8), cyl(0.026, 0.006, -0.032, 0x9aa1a8));
+  parts.push(paint(bake(new THREE.TorusGeometry(0.066, 0.009, 4, 36), [0, 0, 0.04], [0, 0, 0], [1, 1, 0.12]), 0xa9afb5)); // brake disc
+  for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; parts.push(paint(tube([Math.sin(a) * 0.02, Math.cos(a) * 0.02, 0.04], [Math.sin(a + 0.4) * 0.06, Math.cos(a + 0.4) * 0.06, 0.04], 0.003, 0.003, 4), 0x9aa1a8)); }
+  for (let k = 0; k < 28; k++) {
+    const a = (k / 28) * Math.PI * 2, side = k % 2 ? 0.032 : -0.032, x = (k % 4 < 2 ? 1 : -1) * 0.55;
+    parts.push(paint(tube([Math.sin(a + x) * 0.025, Math.cos(a + x) * 0.025, side], [Math.sin(a) * (R - 0.044), Math.cos(a) * (R - 0.044), 0], 0.0014, 0.0014, 4), 0xb4b9be));
   }
   const g = mergeGeometries(parts);
   g.rotateY(Math.PI / 2);
@@ -472,11 +472,17 @@ function bikeGeos(style) {
       dk.push(...polyTube([[sx * 0.205, 0.91, 0.49], [sx * 0.21, 0.91, 0.56], [sx * 0.21, 0.875, 0.6], [sx * 0.21, 0.83, 0.585], [sx * 0.21, 0.805, 0.54], [sx * 0.21, 0.8, 0.5]], 0.012, 8));
       dk.push(bake(new THREE.CapsuleGeometry(0.017, 0.05, 4, 8), [sx * 0.21, 0.935, 0.565], [Math.PI / 2 - 0.35, 0, 0])); // brake hood
       dk.push(tube([sx * 0.21, 0.93, 0.58], [sx * 0.2, 0.84, 0.6], 0.006)); // brake lever
+      dk.push(...polyTube([[sx * 0.205, 0.915, 0.51], [sx * 0.12, 0.9, 0.53], [sx * 0.03, 0.82, 0.46], [sx * 0.018, 0.72, 0.405]], 0.0028, 5)); // cables
     }
   } else {
-    dk.push(tube(headTop, [0, 0.98, 0.33], 0.016), tube([0, 0.98, 0.33], [0, 0.99, 0.38], 0.015));
-    dk.push(...polyTube([[-0.29, 0.99, 0.3], [-0.2, 1.0, 0.37], [0.2, 1.0, 0.37], [0.29, 0.99, 0.3]], 0.012, 8));
-    for (const sx of [-1, 1]) dk.push(tube([sx * 0.215, 0.997, 0.355], [sx * 0.29, 0.99, 0.3], 0.018, 0.018, 10)); // grips
+    dk.push(tube(headTop, [0, 1.05, 0.315], 0.016), tube([0, 1.05, 0.315], [0, 1.07, 0.385], 0.015));
+    dk.push(...polyTube([[-0.3, 1.069, 0.294], [-0.2, 1.08, 0.37], [0.2, 1.08, 0.37], [0.3, 1.069, 0.294]], 0.0115, 10));
+    for (const sx of [-1, 1]) {
+      dk.push(tube([sx * 0.205, 1.0785, 0.366], [sx * 0.305, 1.0685, 0.29], 0.0165, 0.0175, 12)); // grips
+      dk.push(...polyTube([[sx * 0.195, 1.07, 0.385], [sx * 0.23, 1.062, 0.4], [sx * 0.285, 1.055, 0.35]], 0.0045, 6)); // brake levers
+      dk.push(...polyTube([[sx * 0.18, 1.075, 0.385], [sx * 0.11, 1.05, 0.46], [sx * 0.03, 0.93, 0.44], [sx * 0.02, 0.8, 0.39]], 0.0028, 5)); // cables
+    }
+    dk.push(bake(new THREE.SphereGeometry(0.02, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [0.14, 1.088, 0.372])); // bell
   }
   dk.push(tube([0, 0.78, -0.19], [0, road ? 0.92 : 0.95, road ? -0.25 : -0.24], 0.013));
   // saddle: tapered lathe, flattened
@@ -514,210 +520,64 @@ function bikeGeos(style) {
   return GEOS[style];
 }
 
-function solve2Bone(hip, foot, L1, L2, bendSign = 1) {
-  // returns hip angle (from straight down, + = forward) and knee angle, in the y-z plane
-  const dz = foot.z - hip.z, dy = foot.y - hip.y;
-  let d = Math.hypot(dz, dy);
-  d = Math.min(d, L1 + L2 - 1e-3);
-  const base = Math.atan2(dz, -dy);
-  const cosA = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
-  const a = Math.acos(Math.max(-1, Math.min(1, cosA)));
-  const cosK = (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2);
-  const k = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)));
-  return { hip: base + a * bendSign, knee: -k * bendSign };
-}
 
 // ---------------------------------------------------------------------------
 // Cyclist · style "road" (sport rider, drop bars) or "city" (upright, casual clothes)
 // ---------------------------------------------------------------------------
 
 // V26 · a proper vented road / commuter helmet: tapered shell, five vent channels, rear cradle, straps and buckle
-function makeHelmet(road, col) {
-  const g = new THREE.Group();
-  const shell = new THREE.SphereGeometry(0.13, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  const hp = shell.attributes.position;
-  for (let i = 0; i < hp.count; i++) {
-    let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
-    // elongate and taper towards the back, flatten the crown a little, sharpen the brow
-    if (z < 0) { z *= road ? 1.38 : 1.2; y -= (road ? 0.028 : 0.012) * (-z / 0.17) ** 2; x *= 1 - 0.18 * (-z / 0.17); }
-    else z *= 1.08;
-    y *= 0.86;
-    // vent channels: five grooves running front to back on top
-    const top = y / 0.11;
-    if (top > 0.35) {
-      const k = Math.abs(Math.sin((x / 0.13) * Math.PI * 2.5));
-      if (k < 0.3) { x *= 0.95; y *= 0.95; z *= 0.97; }
-    }
-    hp.setXYZ(i, x * 0.93, y, z);
-  }
-  shell.computeVertexNormals();
-  g.scale.setScalar(1.09); g.position.set(0, 0.027, -0.02); g.rotation.x = -0.16; // brow clear of the eyes
-  g.add(new THREE.Mesh(bake(shell, [0, 0.112, -0.012]), M(col, 0.32, 0.05)));
-  // dark inner liner visible at the rim + the rear cradle
-  const rim = new THREE.TorusGeometry(0.122, 0.009, 6, 32);
-  const rp = rim.attributes.position;
-  for (let i = 0; i < rp.count; i++) { const z = rp.getY(i); rp.setY(i, 0); rp.setZ(i, z < 0 ? z * (road ? 1.36 : 1.18) : z * 1.08); }
-  const dark = [bake(rim, [0, 0.112, -0.012], [0.08, 0, 0], [0.93, 1, 1]),
-    bake(new THREE.TorusGeometry(0.075, 0.006, 4, 16, Math.PI), [0, 0.085, -0.1], [0.2, 0, Math.PI], [1, 0.6, 1])];
-  for (let k = 0; k < 5; k++) {
-    const x = (k - 2) * 0.042;
-    dark.push(bake(new THREE.CapsuleGeometry(0.008, road ? 0.1 : 0.07, 3, 6), [x * 0.93, 0.205 - Math.abs(x) * 0.5, -0.02], [Math.PI / 2 - 0.15, 0, 0]));
-  }
-  for (const sx of [-1, 1]) {
-    dark.push(tube([sx * 0.08, 0.09, 0.03], [sx * 0.042, 0.0, 0.045], 0.003, 0.003, 4));
-    dark.push(tube([sx * 0.08, 0.085, -0.05], [sx * 0.042, 0.0, 0.045], 0.003, 0.003, 4));
-  }
-  g.add(new THREE.Mesh(mergeGeometries(dark), M(0x141518, 0.6)));
-  if (road) {
-    // wrap sport glasses
-    const lens = new THREE.CylinderGeometry(0.104, 0.104, 0.036, 24, 1, true, -Math.PI * 0.4, Math.PI * 0.8);
-    g.add(new THREE.Mesh(bake(lens, [0, 0.086, 0.02], [0, 0, 0], [0.9, 1, 1.0]), M(pick([0x0a0c10, 0x1a3a5a, 0x5a2a0a, 0x2a4a2a]), 0.05, 0.9)));
-  } else {
-    // short visor on commuter helmets
-    g.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.12, 0.12, 0.006, 20, 1, false, -0.9, 1.8), [0, 0.12, 0.012], [0.25, 0, 0], [0.93, 1, 1.1]), M(col, 0.4)));
-  }
-  return g;
-}
 
 // V30: riders wear everyday clothes: a regular-fit T-shirt or light shirt with shorts or chinos, trainers and a helmet
-const RIDE_TOPS = [0xe9e6de, 0x2c3a4f, 0x7d8b97, 0xb9c4c0, 0x4f6a5c, 0xa9553f, 0x9fb2c4, 0x3b6a8c, 0x23262b, 0xf3f2ee];
-const RIDE_BOTTOMS = [0x2b3442, 0x8c7d66, 0xb7aa90, 0x3c4148, 0x5b6652, 0x24272d];
-export function makeCyclist(lampColor = 0xffffff, style = Math.random() < 0.3 ? "road" : "city") {
-  const road = style !== "city";
+let WHEEL_M = null;
+const wheelM = () => (WHEEL_M ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }));
+function makeBike(road, frameCol, lampColor, basket) {
   const G = bikeGeos(road ? "road" : "city");
-  const frameM = M(road ? pick([0x15181d, 0xe9ecef, 0xb3262a, 0x1f4fa8, 0x2b2f36, 0x0f6b5c]) : pick([0xe9e2d0, 0x2f4a3d, 0x6c8fb0, 0xb0473a, 0x1d1f24, 0xd8c08a]), 0.35, road ? 0.6 : 0.3);
-  const darkM = M(0x111215, 0.6, 0.1);
-  const steelM = M(0x9aa1a8, 0.3, 0.9);
-  const tyreM = M(0x0c0c0d, 0.85, 0.0);
-  const skinM = M(pick(SKIN), 0.62);
-  const jerseyCol = pick(JERSEY);
-  const accent = pick(ACCENT.filter((c) => c !== jerseyCol));
-  const jerseyM = road ? M(jerseyCol, 0.55) : M(pick(TOPS), 0.82);
-  const accentM = M(accent, 0.5);
-  const shortsM = road ? M(0x111317, 0.65) : M(pick(BOTTOMS), 0.82);
-  const gloveM = M(0x16181b, 0.7);
-
-  const root = new THREE.Group();
+  const darkM = M(0x111215, 0.55, 0.1), steelM = M(0x9aa1a8, 0.3, 0.9);
   const bike = new THREE.Group();
-  root.add(bike);
-  bike.add(new THREE.Mesh(G.frame, frameM));
-  bike.add(new THREE.Mesh(G.dark, darkM));
-  bike.add(new THREE.Mesh(G.steel, steelM));
-  if (G.basket && Math.random() < 0.5) bike.add(new THREE.Mesh(G.basket, M(0x8a6a3e, 0.85)));
-  if (road && Math.random() < 0.7) bike.add(new THREE.Mesh(bake(new THREE.CylinderGeometry(0.035, 0.035, 0.19, 12), [0, 0.5, -0.12], [-0.6, 0, 0]), M(pick([0xf2f2f2, 0x28d7ff, 0x111111, 0xe9a92c]), 0.4)));
-  const wF = new THREE.Mesh(G.wheel, tyreM); wF.position.set(0, G.R, 0.5);
-  const wB = new THREE.Mesh(G.wheel, tyreM); wB.position.set(0, G.R, -0.5);
+  bike.add(new THREE.Mesh(G.frame, M(frameCol, 0.32, road ? 0.5 : 0.25)), new THREE.Mesh(G.dark, darkM), new THREE.Mesh(G.steel, steelM));
+  if (G.basket && basket) bike.add(new THREE.Mesh(G.basket, M(0x8a6a3e, 0.85)));
+  if (road) bike.add(new THREE.Mesh(bottleGeo(), M(0xe8e8e4, 0.4)));
+  const wF = new THREE.Mesh(G.wheel, wheelM()); wF.position.set(0, G.R, 0.5);
+  const wB = new THREE.Mesh(G.wheel, wheelM()); wB.position.set(0, G.R, -0.5);
   bike.add(wF, wB);
-  // crank: two arms + pedals, rotating about the bottom bracket
-  const crank = new THREE.Group();
+  const crank = new THREE.Group(); // two arms + pedals, rotating about the bottom bracket
   crank.position.set(0, G.BB[1], G.BB[2]);
   bike.add(crank);
   const pedals = [];
   for (let k = 0; k < 2; k++) {
-    const arm = new THREE.Group();
-    arm.position.x = k ? -0.075 : 0.075;
-    crank.add(arm);
-    arm.add(new THREE.Mesh(G.crankArm, darkM));
-    const pd = new THREE.Mesh(G.pedal, darkM);
-    pd.position.set(k ? -0.04 : 0.04, 0, 0.17);
-    arm.add(pd);
-    pedals.push({ arm, pd });
+    const arm = new THREE.Group(), sx = k ? -1 : 1;
+    arm.position.x = sx * 0.066; arm.rotation.x = k * Math.PI;
+    const pd = new THREE.Mesh(G.pedal, darkM); pd.position.set(sx * 0.052, 0, 0.17);
+    arm.add(new THREE.Mesh(G.crankArm, steelM), pd); crank.add(arm); pedals.push(pd);
   }
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshBasicMaterial({ color: lampColor }));
-  lamp.position.set(0, road ? 0.89 : 0.95, road ? 0.52 : 0.42);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.02), new THREE.MeshBasicMaterial({ color: 0xff2b2b }));
-  tail.position.set(0, road ? 0.84 : 0.82, road ? -0.32 : -0.62);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), new THREE.MeshBasicMaterial({ color: lampColor })); lamp.position.set(0, road ? 0.885 : 1.03, road ? 0.515 : 0.4);
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.026, 3, 8), new THREE.MeshBasicMaterial({ color: 0xff2b2b })); tail.position.set(0, road ? 0.8 : 0.8, road ? -0.235 : -0.625);
   bike.add(lamp, tail);
-
-  // rider · V26: one skinned body posed on the bike (IK legs on the pedals, arms on the hoods / grips)
-  const hipP = new THREE.Vector3(0, road ? 0.98 : 1.0, road ? -0.27 : -0.25);
-  const female = Math.random() < 0.35;
-  const skinC = pick(SKIN);
-  const topC = pick(RIDE_TOPS), long = Math.random() < 0.3;
-  const hb = buildHuman({
-    s: 1, female, build: 0.25 + Math.random() * 0.5, sleeve: Math.random() < 0.8 ? "short" : "long", legwear: long ? "long" : "shorts", loose: 0.38, grip: true,
-    colors: { skin: skinC, top: topC, bottom: pick(RIDE_BOTTOMS), shoe: pick([0xf0eee8, 0x1d1f23, 0x9aa3ab, 0x5a4a3a]), belt: null, sock: pick([0xf2f2f2, 0x2a2c30]), sockTop: 0.17,
-      collar: new THREE.Color(topC).multiplyScalar(0.84).getHex(), stripe: Math.random() < 0.2 ? 0xf1eee6 : null }
-  });
-  const B = hb.bones;
-  root.add(hb.mesh);
-  B.hips.position.copy(hipP);
-  // spread the forward lean over the spine (road: back ~45° to the ground, city: upright-ish)
-  const pelvis = road ? 0.36 : 0.16;
-  B.hips.rotation.x = pelvis;
-  B.spine.rotation.x = road ? 0.3 : 0.1;
-  B.chest.rotation.x = road ? 0.14 : 0.06;
-  B.neck.rotation.x = road ? -0.4 : -0.14;
-  B.head.rotation.x = road ? -0.34 : -0.14;
-  if (!road && Math.random() < 0.4) {
-    B.chest.add(new THREE.Mesh(bake(new THREE.BoxGeometry(0.27, 0.34, 0.12), [0, 0.02, -0.18]), M(pick([0x2b2b2b, 0x3d4a5c, 0x6b4a2e]), 0.7)));
-  }
-  const riderSkinM = M(skinC, 0.62);
-  const helmeted = road || Math.random() < 0.8;
-  const head = headGroup(riderSkinM, M(pick(HAIR)), helmeted ? "helmet" : female ? pick(["long", "bun"]) : "short", { female, sunglasses: !road && Math.random() < 0.3 });
-  head.position.y = -0.015;
-  if (helmeted) head.add(makeHelmet(road, road ? pick([0xf2f2f2, 0x111111, jerseyCol, accent]) : pick([0xf2f2f2, 0x111111, 0xd7402a, 0x1f5fbf, 0xe9a92c, 0x6d8f86])));
-  B.head.add(head);
-  root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
-
-  // arms: two-bone IK onto the brake hoods / grips, elbows slightly out and down
-  root.updateMatrixWorld(true);
-  const armIK = [];
-  for (const [S, sx] of [["L", 1], ["R", -1]]) {
-    const t = road ? new THREE.Vector3(sx * 0.21, 0.945, 0.55) : new THREE.Vector3(sx * 0.255, 0.993, 0.327);
-    const p = road ? new THREE.Vector3(sx * 0.55, 0.6, 0.1) : new THREE.Vector3(sx * 0.6, 0.6, 0.0);
-    // turn the hand palm-down over the grip, then shift the reach until the closed fingers sit exactly on it
-    const grip = t.clone(), hb_ = B["hand" + S], qW = new THREE.Quaternion().setFromEuler(new THREE.Euler(road ? -1.0 : -1.15, road ? 0 : sx * 0.25, 0)), gc = new THREE.Vector3();
-    for (let k = 0; k < 5; k++) {
-      solveArmIK(B, S, root.localToWorld(t.clone()), root.localToWorld(p.clone()), 0.06);
-      root.updateMatrixWorld(true);
-      hb_.quaternion.copy(hb_.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(qW)); hb_.updateMatrixWorld(true);
-      gc.set(0, -0.066, -0.012); hb_.localToWorld(gc); root.worldToLocal(gc); t.add(grip).sub(gc);
-    }
-    const r = hb_.rotation.clone();
-    armIK.push({ S, t, p, r });
-  }
-  const legs = [{ hip: B.thighL, kn: B.shinL, an: B.footL }, { hip: B.thighR, kn: B.shinR, an: B.footR }];
-  const L1 = B.shinL.position.length(), L2 = B.footL.position.length();
-  const hipJ = new THREE.Vector3(0, hipP.y + B.thighL.position.y, hipP.z + B.thighL.position.z);
-  const bb = new THREE.Vector3(0, G.BB[1], G.BB[2]);
-  const foot = new THREE.Vector3();
+  bike.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  return { bike, BB: G.BB, spin(phase) { wF.rotation.x = wB.rotation.x = phase * 2.6; crank.rotation.x = phase; for (let k = 0; k < 2; k++) pedals[k].rotation.x = -(phase + k * Math.PI); } }; // pedals stay level
+}
+let nRider = 0;
+export function makeCyclist(lampColor = 0xffffff) { // riders.js must be loaded first
+  const look = LOOKS[nRider++ % LOOKS.length], root = new THREE.Group();
+  const b = makeBike(look.v === "road_m", look.bike, lampColor, look.v === "city_f"), rider = makeRider(look, b.BB);
+  root.add(b.bike);
+  root.add(rider.mesh);
   return {
-    group: root,
-    update(phase, mps = 7) {
-      wF.rotation.x = wB.rotation.x = -phase * 2.6;
-      crank.rotation.x = phase;
-      for (let k = 0; k < 2; k++) {
-        const a = -phase + k * Math.PI;
-        // pedal axle position (the arm points along +z and is rotated by `phase + k*pi`)
-        pedals[k].arm.rotation.x = k * Math.PI;
-        pedals[k].pd.rotation.x = -(phase + k * Math.PI); // pedal stays level
-        foot.set(0, bb.y + Math.sin(a) * 0.17 + 0.055, bb.z + Math.cos(a) * 0.17 - 0.04);
-        const sol = solve2Bone(hipJ, foot, L1, L2, 1);
-        legs[k].hip.rotation.x = -sol.hip - pelvis; // (relative to the pitched pelvis) three.js: +x rotation swings a hanging limb backwards
-        legs[k].kn.rotation.x = -sol.knee;
-        // keep the foot flat on the pedal, with a little natural ankling
-        legs[k].an.rotation.x = -(legs[k].hip.rotation.x + pelvis + legs[k].kn.rotation.x) + Math.sin(a) * 0.12;
-      }
-      B.hips.position.y = hipP.y + Math.sin(phase * 2) * 0.005;
-      B.hips.rotation.z = Math.sin(phase) * 0.025;
-      if (B.hips.rotation.z !== 0) {
-        // keep the hands on the bars while the pelvis rocks
-        root.updateMatrixWorld(true);
-        for (const ik of armIK) solveArmIK(B, ik.S, root.localToWorld(ik.t.clone()), root.localToWorld(ik.p.clone()), 0.06), B["hand" + ik.S].rotation.copy(ik.r);
-      }
+    group: root, look,
+    update(phase, mps = 7, turn = 0) {
+      b.spin(phase);
+      rider.pose(phase, root.userData.lod?.level ?? 0, turn);
     }
   };
 }
+const bottleGeo = () => mergeGeometries([bake(new THREE.CylinderGeometry(0.036, 0.036, 0.15, 16), [0, 0.5, -0.115], [-0.26, 0, 0]), bake(new THREE.CylinderGeometry(0.016, 0.03, 0.04, 12), [0, 0.59, -0.139], [-0.26, 0, 0])]);
 
 
 // V18d · a parked bike (no rider), leaning slightly as if on its kickstand
 export function makeParkedBike(style = "city") {
-  const c = makeCyclist(0x222222, style);
-  const root = c.group;
-  const bike = root.children[0];
-  root.children.slice(1).forEach((ch) => root.remove(ch));
-  c.update(Math.random() * 6, 0);
-  bike.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 0.07;
+  const root = new THREE.Group(), road = style === "road", b = makeBike(road, pick(road ? [0x15181d, 0xe9ecef, 0xb3262a, 0x1f4fa8] : [0xe9e2d0, 0x2f4a3d, 0x6c8fb0, 0xb0473a, 0xd8c08a]), 0x222222, Math.random() < 0.4);
+  b.spin(Math.random() * 6);
+  b.bike.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 0.07;
+  root.add(b.bike);
   return root;
 }

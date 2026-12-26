@@ -7,13 +7,14 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=91";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=91";
-import { BridgeUI } from "./ui.js?v=91";
-import { buildTraffic } from "./vehicles.js?v=91";
-import { DubaiAmbientAudio } from "./audio.js?v=91";
-import { Look30 } from "./look30.js?v=91";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=91";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=92";
+import { loadRiders } from "./riders.js?v=92";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=92";
+import { BridgeUI } from "./ui.js?v=92";
+import { buildTraffic } from "./vehicles.js?v=92";
+import { DubaiAmbientAudio } from "./audio.js?v=92";
+import { Look30 } from "./look30.js?v=92";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=92";
 
 
 // small data files and textures: try again when the connection drops
@@ -360,13 +361,17 @@ class SundialBridgeApp {
     // fell between the samples and the glow broke into evenly spaced dashes that crawled as the camera moved.
     const hp = this.bloomPass.materialHighPassFilter;
     hp.uniforms.uFoot = { value: new THREE.Vector2(1 / 1000, 1 / 600) };
+    // V31: coloured light counts by its strongest channel (deep blue has almost no luminance and hardly glowed), and keeps its hue in the halo
+    hp.uniforms.uHue = { value: 0 };
     hp.fragmentShader = `
-      uniform sampler2D tDiffuse; uniform float luminosityThreshold; uniform float smoothWidth; uniform vec2 uFoot; varying vec2 vUv;
+      uniform float uHue; uniform sampler2D tDiffuse; uniform float luminosityThreshold; uniform float smoothWidth; uniform vec2 uFoot; varying vec2 vUv;
       void main() {
         vec3 sum = vec3(0.0);
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
           vec3 c = texture2D(tDiffuse, vUv + (vec2(float(x), float(y)) - 1.5) * 0.3 * uFoot).rgb;
-          sum += c * smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, dot(c, vec3(0.299, 0.587, 0.114)));
+          float l = dot(c, vec3(0.299, 0.587, 0.114)), m = max(c.r, max(c.g, c.b));
+          c = min(c, vec3(6.0)); c = mix(c, max(vec3(0.0), l + (c - l) * 1.35), uHue);
+          sum += c * smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, mix(l, max(l, m * 0.72), uHue));
         }
         gl_FragColor = vec4(sum / 16.0, 1.0);
       }`;
@@ -534,9 +539,9 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=91")
+    fetch("./assets/models/bridge_paths.json?v=92")
       .then((r) => r.json())
-      .then((paths) => this.initDynamicAgents(paths))
+      .then(async (paths) => { await loadRiders(); this.initDynamicAgents(paths); })
       .catch((err) => console.warn("Paths load warning:", err));
 
     const gltfLoader = new GLTFLoader();
@@ -546,7 +551,7 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        fetch("./assets/models/scene30.json?v=91").then((r) => r.json()).then((d) => {
+        fetch("./assets/models/scene30.json?v=92").then((r) => r.json()).then((d) => {
           this.look.buildPlants(d, this.scene);
           this.look.buildStars(d.stars, this.scene);
           this.initStepSitters(d.seats);
@@ -572,7 +577,7 @@ class SundialBridgeApp {
     }
     // a dropped connection is retried a few times before giving up
     const loadModel = (left) => gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=91" + (left < 4 ? "&r=" + left : ""),
+      "./assets/models/sundial_bridge.glb?v=92" + (left < 4 ? "&r=" + left : ""),
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -1067,7 +1072,9 @@ float bandD, bandW;
       // V22: start further back so the whole bridge reads, loop the approach
       this.follow = { kind, lane, s: lane.path.len / 2 - 215, speed: 17, s0: lane.path.len / 2 - 235, s1: lane.path.len / 2 + 160 };
     } else if (kind === "ride" && this.cyclistAgents.length) {
-      this.follow = { kind, agent: this.cyclistAgents[1] };
+      // V31: set off just before the bend, turn onto the bridge, ride through the arch and past the second bend, then again
+      this.follow = { kind, agent: this.cyclistAgents[1], s0: 205, s1: 515, snap: true };
+      this.placeRide();
     } else if (kind === "walk") {
       const w = this.walkerAgents.find((a) => a.kind === "deck");
       if (!w) return;
@@ -1173,6 +1180,22 @@ float bandD, bandW;
     if (!moving) this.recentreOnArch();
   }
 
+  placeRide() { // the followed rider at the start point, the other three well clear of the camera and at the same speed
+    [70, 0, 190, -60].forEach((d, i) => {
+      const a = this.cyclistAgents[i]; if (!a) return;
+      a.len ||= a.curve.getLength();
+      a.u = (this.follow.s0 + d) / a.len; a.mps = 7.5; a.lean = 0;
+    });
+    this.follow.snap = true;
+  }
+  fade(on) { // short dip to dark that hides a jump back to the start
+    if (!this.fadeEl) {
+      this.fadeEl = document.createElement("div");
+      this.fadeEl.style.cssText = "position:fixed;inset:0;background:#05070c;opacity:0;pointer-events:none;transition:opacity .35s;z-index:2";
+      this.renderer.domElement.after(this.fadeEl);
+    }
+    this.fadeEl.style.opacity = on ? 1 : 0;
+  }
   updateFollow(dt) {
     const f = this.follow;
     const up = new THREE.Vector3(0, 1, 0);
@@ -1186,9 +1209,11 @@ float bandD, bandW;
       look = samplePath(P, f.s + 60, new THREE.Vector3()).addScaledVector(up, 4.5);
     } else if (f.kind === "ride") {
       const a = f.agent;
-      const len = a.len || a.curve.getLength();
+      const len = a.len || a.curve.getLength(), s = a.u * len;
+      if (s > f.s1 && !f.dip) { f.dip = 0.4; this.fade(true); }
+      if (f.dip && (f.dip -= dt) <= 0) { f.dip = 0; this.placeRide(); this.fade(false); }
       const back = a.curve.getPointAt((a.u - 3.8 / len + 1) % 1);
-      const ahead = a.curve.getPointAt((a.u + 16 / len) % 1);
+      const ahead = a.curve.getPointAt((a.u + 12 / len) % 1);
       pos = back.addScaledVector(up, 2.05);
       look = ahead.addScaledVector(up, 1.4);
     } else {
@@ -1196,8 +1221,10 @@ float bandD, bandW;
       pos = a.mesh.position.clone().addScaledVector(up, 1.62);
       look = a.curve.getPointAt(Math.min(1, Math.max(0, a.u + (18 / 660) * a.dir))).addScaledVector(up, 1.75);
     }
-    this.camera.position.lerp(pos, Math.min(1, dt * 8));
-    this.controls.target.lerp(look, Math.min(1, dt * 8));
+    const k = f.snap ? 1 : Math.min(1, dt * 8);
+    f.snap = false;
+    this.camera.position.lerp(pos, k);
+    this.controls.target.lerp(look, k);
     this.camera.lookAt(this.controls.target);
   }
 
@@ -1244,8 +1271,9 @@ float bandD, bandW;
 
     this.scene.environmentIntensity = m.envIntensity;
     this.renderer.toneMappingExposure = m.exposure;
-    this.bloomPass.strength = m.bloomStrength;
+    this.bloomPass.strength = m.bloomStrength; this.bloomRange = m.bloomNear ? [m.bloomNear, m.bloomStrength] : null;
     this.bloomPass.threshold = m.bloomThreshold;
+    this.bloomPass.materialHighPassFilter.uniforms.uHue.value = m.bloomHue ?? 0;
     this.bloomPass.radius = m.bloomRadius ?? 0.32;
 
     this.starMat.opacity = m.starOpacity;
@@ -1465,9 +1493,13 @@ float bandD, bandW;
       if (cyc.lane) pt.add(new THREE.Vector3(-tan.z, 0, tan.x).normalize().multiplyScalar(-cyc.lane));
       cyc.mesh.position.copy(pt);
       cyc.mesh.lookAt(pt.x + tan.x, pt.y + tan.y, pt.z + tan.z);
+      // lean into the bends, eased in from a few metres ahead
+      const tb = cyc.curve.getTangentAt((cyc.u + (3 * Math.sign(cyc.mps || 1)) / cyc.len + 1) % 1), kap = (tan.z * tb.x - tan.x * tb.z) * Math.sign(cyc.mps || 1) / 3;
+      const want = Math.max(-0.24, Math.min(0.24, Math.atan(cyc.mps * cyc.mps * kap / 9.8))); cyc.lean = (cyc.lean || 0) + (want - (cyc.lean || 0)) * Math.min(1, dt * 2.2);
+      cyc.mesh.rotateZ(-cyc.lean);
       // cadence ~85 rpm at 7 m/s
       cyc.crank = (cyc.crank || cyc.phase) + dt * Math.abs(cyc.mps) * 1.27;
-      if (rigDue(cyc.mesh, F, pi++)) cyc.rig.update(cyc.crank, Math.abs(cyc.mps));
+      if (rigDue(cyc.mesh, F, pi++)) cyc.rig.update(cyc.crank, Math.abs(cyc.mps), cyc.lean);
     }
 
     // Pedestrians
@@ -1522,6 +1554,7 @@ float bandD, bandW;
     }
 
     if (this.follow) this.updateFollow(dt);
+    if (this.bloomRange) { const [a, b] = this.bloomRange; this.bloomPass.strength = a + (b - a) * this.look.farness(this.camera.position); }
     else {
       this.controls.update();
       if (this.viewFov && !this.flyAnim && this.camera.position.y < 1.2) this.camera.position.y = 1.2; // a saved close view never dips under the ground

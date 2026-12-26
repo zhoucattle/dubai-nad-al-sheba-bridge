@@ -238,8 +238,10 @@ export const MOOD_PRESETS = {
     hemiIntensity: 1.15,
     envIntensity: 0.3,
     exposure: 1.0,
-    bloomStrength: 0.36,
-    bloomThreshold: 0.8,
+    bloomStrength: 0.8,
+    bloomNear: 0.36, // on the deck the lines fill the picture, so less glow is needed
+    bloomHue: 1,
+    bloomThreshold: 0.76,
     ledIntensity: 2.4,
     canopyGlow: 1.7,
     starOpacity: 0.55,
@@ -248,7 +250,7 @@ export const MOOD_PRESETS = {
     canalGlow: 2.2,
     pointWash: 1.0,
     shellSideGlow: 0.38,
-    bloomRadius: 0.72
+    bloomRadius: 0.86
   },
   noon: {
     id: "noon", labelZh: "晴空正午", labelEn: "Clear Noon",
