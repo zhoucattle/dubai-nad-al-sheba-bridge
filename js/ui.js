@@ -6,9 +6,9 @@ import {
   CAMERA_PRESETS,
   MOOD_PRESETS,
   MATERIAL_THEMES
-} from "./data.js?v=92";
-import { LIGHT_SCHEMES } from "./look30.js?v=92";
-import { ICONS } from "./icons.js?v=92";
+} from "./data.js?v=93";
+import { LIGHT_SCHEMES } from "./look30.js?v=93";
+import { ICONS } from "./icons.js?v=93";
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -27,6 +27,9 @@ const DIM_CALLOUTS = [
 ];
 
 // Time-of-day stops on the dial, mapped to the mood presets
+// short names so materials and night lights fit on one row (the full name is the tooltip)
+const MAT_SHORT = { uhpc: ["珍珠白", "Pearl"], titanium: ["钛金属", "Titanium"], sandstone: ["沙漠砂岩", "Sandstone"], plaster: ["纯白模型", "Plaster"] };
+const LIGHT_SHORT = { dual: ["黄蓝", "Dual"], star: ["星光", "Star"], white: ["纯白", "White"], blue: ["纯蓝", "Blue"] };
 const TIME_STOPS = [
   { mood: "sunrise", hour: 9, clock: "09:00", zh: "晨曦破晓 · 早上", en: "Dawn Mist · Morning", shortZh: "早上", shortEn: "Morning", glow: "rgba(150,196,236,.30)", veil: "rgba(190,214,236,.55)" },
   { mood: "noon", hour: 12.5, clock: "12:30", zh: "晴空正午 · 中午", en: "Clear Noon", shortZh: "中午", shortEn: "Noon", glow: "rgba(120,190,255,.30)", veil: "rgba(225,238,250,.55)" },
@@ -114,7 +117,7 @@ export class BridgeUI {
       btn.dataset.mat = mt.id;
       const full = this.t(mt.labelZh, mt.labelEn);
       btn.title = full;
-      btn.innerHTML = `<span class="swatch" style="background:${mt.swatch}"></span><span>${full.split(/\s*\+\s*/)[0]}</span>`;
+      btn.innerHTML = `<span class="swatch" style="background:${mt.swatch}"></span><span>${this.t(MAT_SHORT[mt.id]?.[0], MAT_SHORT[mt.id]?.[1]) || full.split(/\s*\+\s*/)[0]}</span>`;
       btn.addEventListener("click", () => {
         this.setActiveSegment(matWrap, btn);
         this.app.applyMaterialTheme(mt.id);
@@ -131,7 +134,7 @@ export class BridgeUI {
       btn.className = "seg-btn" + (ls.id === (this.app.look?.scheme || "dual") ? " active" : "");
       btn.dataset.light = ls.id;
       btn.title = this.t(ls.labelZh, ls.labelEn);
-      btn.innerHTML = `<span class="swatch" style="background:${ls.dot}"></span><span>${this.t(ls.labelZh, ls.labelEn)}</span>`;
+      btn.innerHTML = `<span class="swatch" style="background:${ls.dot}"></span><span>${this.t(...LIGHT_SHORT[ls.id])}</span>`;
       btn.addEventListener("click", () => this.app.setLightScheme(ls.id));
       lightWrap.appendChild(btn);
     });
@@ -159,7 +162,7 @@ export class BridgeUI {
     const wrap = document.getElementById("light-buttons");
     if (!wrap) return;
     wrap.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.light === this.app.look.scheme));
-    wrap.closest(".dock-row").classList.toggle("is-day", this.app.currentMoodId !== "night");
+    wrap.closest(".light-row").classList.toggle("is-day", this.app.currentMoodId !== "night");
     this.updateGliders();
   }
 

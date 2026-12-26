@@ -7,14 +7,14 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=92";
-import { loadRiders } from "./riders.js?v=92";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=92";
-import { BridgeUI } from "./ui.js?v=92";
-import { buildTraffic } from "./vehicles.js?v=92";
-import { DubaiAmbientAudio } from "./audio.js?v=92";
-import { Look30 } from "./look30.js?v=92";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=92";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=93";
+import { loadRiders } from "./riders.js?v=93";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=93";
+import { BridgeUI } from "./ui.js?v=93";
+import { buildTraffic } from "./vehicles.js?v=93";
+import { DubaiAmbientAudio } from "./audio.js?v=93";
+import { Look30 } from "./look30.js?v=93";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=93";
 
 
 // small data files and textures: try again when the connection drops
@@ -539,7 +539,7 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=92")
+    fetch("./assets/models/bridge_paths.json?v=93")
       .then((r) => r.json())
       .then(async (paths) => { await loadRiders(); this.initDynamicAgents(paths); })
       .catch((err) => console.warn("Paths load warning:", err));
@@ -551,7 +551,7 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        fetch("./assets/models/scene30.json?v=92").then((r) => r.json()).then((d) => {
+        fetch("./assets/models/scene30.json?v=93").then((r) => r.json()).then((d) => {
           this.look.buildPlants(d, this.scene);
           this.look.buildStars(d.stars, this.scene);
           this.initStepSitters(d.seats);
@@ -577,7 +577,7 @@ class SundialBridgeApp {
     }
     // a dropped connection is retried a few times before giving up
     const loadModel = (left) => gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=92" + (left < 4 ? "&r=" + left : ""),
+      "./assets/models/sundial_bridge.glb?v=93" + (left < 4 ? "&r=" + left : ""),
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -1554,11 +1554,11 @@ float bandD, bandW;
     }
 
     if (this.follow) this.updateFollow(dt);
-    if (this.bloomRange) { const [a, b] = this.bloomRange; this.bloomPass.strength = a + (b - a) * this.look.farness(this.camera.position); }
     else {
       this.controls.update();
       if (this.viewFov && !this.flyAnim && this.camera.position.y < 1.2) this.camera.position.y = 1.2; // a saved close view never dips under the ground
     }
+    if (this.bloomRange) { const [a, b] = this.bloomRange; this.bloomPass.strength = a + (b - a) * this.look.farness(this.camera.position); }
     this.updateDriveSun();
     if (this.viewFov) { // a saved view is never blocked by someone walking into the lens
       for (const a of [...this.walkerAgents, ...this.cyclistAgents]) { const o = a.mesh || a.group || a.bike; if (o) o.visible = o.position.distanceToSquared(this.camera.position) > 20; }

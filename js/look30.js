@@ -41,7 +41,7 @@ export class Look30 {
     this.cur = {}; this.goal = {};
     KEYS.forEach((k) => { U["u_" + k] = { value: new THREE.Color(s[k]) }; this.goal[k] = new THREE.Color(s[k]); });
     this.uStars = { value: 0 }; this.starGoal = 0;
-    this.ready = fetch("./assets/models/light_lines.json?v=92").then((r) => r.json()).then((d) => this.buildLineTable(d)).catch((e) => console.warn("light lines", e));
+    this.ready = fetch("./assets/models/light_lines.json?v=93").then((r) => r.json()).then((d) => this.buildLineTable(d)).catch((e) => console.warn("light lines", e));
   }
 
   // station table: row 0 guide point, row 1 tangent, rows 2.. two lines each (offset, height, offset, height)
