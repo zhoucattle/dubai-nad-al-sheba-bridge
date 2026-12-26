@@ -7,13 +7,27 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=89";
-import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=89";
-import { BridgeUI } from "./ui.js?v=89";
-import { buildTraffic } from "./vehicles.js?v=89";
-import { DubaiAmbientAudio } from "./audio.js?v=89";
-import { Look30 } from "./look30.js?v=89";
-import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=89";
+import { makePedestrian, makeCyclist, makeParkedBike } from "./people.js?v=90";
+import { ARCH_PIVOT, CAMERA_PRESETS, MOOD_PRESETS, MATERIAL_THEMES } from "./data.js?v=90";
+import { BridgeUI } from "./ui.js?v=90";
+import { buildTraffic } from "./vehicles.js?v=90";
+import { DubaiAmbientAudio } from "./audio.js?v=90";
+import { Look30 } from "./look30.js?v=90";
+import { AdaptiveResolution, PeopleLOD, rigDue, freeze } from "./perf.js?v=90";
+
+
+// small data files and textures: try again when the connection drops
+const fetch0 = window.fetch.bind(window);
+window.fetch = async (u, o) => {
+  for (let k = 0; ; k++) {
+    try { return await fetch0(u, o); } catch (e) { if (k >= 4 || !String(u).includes("assets/")) throw e; await new Promise((r) => setTimeout(r, 800 * (k + 1))); }
+  }
+};
+const imgLoad0 = THREE.ImageLoader.prototype.load;
+THREE.ImageLoader.prototype.load = function (url, ok, prog, bad) {
+  const go = (k) => imgLoad0.call(this, k && !url.startsWith("data:") && !url.startsWith("blob:") ? url + (url.includes("?") ? "&" : "?") + "r=" + k : url, ok, prog, (e) => { if (k < 4) setTimeout(() => go(k + 1), 800 * (k + 1)); else if (bad) bad(e); });
+  return go(0);
+};
 
 const C41 = Math.cos((41 * Math.PI) / 180);
 const S41 = Math.sin((41 * Math.PI) / 180);
@@ -520,7 +534,7 @@ class SundialBridgeApp {
     const bar = document.getElementById("loader-bar");
     const status = document.getElementById("loader-status");
 
-    fetch("./assets/models/bridge_paths.json?v=89")
+    fetch("./assets/models/bridge_paths.json?v=90")
       .then((r) => r.json())
       .then((paths) => this.initDynamicAgents(paths))
       .catch((err) => console.warn("Paths load warning:", err));
@@ -532,7 +546,7 @@ class SundialBridgeApp {
         this.bindModelMaterials(root, textures);
         this.scene.add(root);
         freeze(root);
-        fetch("./assets/models/scene30.json?v=89").then((r) => r.json()).then((d) => {
+        fetch("./assets/models/scene30.json?v=90").then((r) => r.json()).then((d) => {
           this.look.buildPlants(d, this.scene);
           this.look.buildStars(d.stars, this.scene);
           this.initStepSitters(d.seats);
@@ -556,8 +570,9 @@ class SundialBridgeApp {
       }, 60);
       return;
     }
-    gltfLoader.load(
-      "./assets/models/sundial_bridge.glb?v=89",
+    // a dropped connection is retried a few times before giving up
+    const loadModel = (left) => gltfLoader.load(
+      "./assets/models/sundial_bridge.glb?v=90" + (left < 4 ? "&r=" + left : ""),
       onModel,
       (xhr) => {
         if (xhr.total > 0) {
@@ -566,10 +581,12 @@ class SundialBridgeApp {
         }
       },
       (err) => {
+        if (left > 0) { console.warn("model download interrupted, retrying", err); status.textContent = "网络中断，正在重新连接…"; setTimeout(() => loadModel(left - 1), 1500); return; }
         console.error("GLB Load Error:", err);
-        status.textContent = "模型加载失败，请通过本地 HTTP 服务打开网页 (preview_local.bat)";
+        status.textContent = "模型下载失败，请检查网络后刷新页面";
       }
     );
+    loadModel(4);
   }
 
   // V27: every LED line is one long tube (radius in uv.x). Far away a 6-11 cm tube drops below one pixel and

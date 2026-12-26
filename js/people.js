@@ -7,7 +7,7 @@
 // Static parts sharing a material are baked into one geometry to keep draw calls low.
 import * as THREE from "three";
 import { mergeGeometries as _merge } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildHuman, solveArmIK } from "./humans.js?v=89";
+import { buildHuman, solveArmIK } from "./humans.js?v=90";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
